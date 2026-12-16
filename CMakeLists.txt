@@ -67,6 +67,11 @@ if(NOT DEFINED SLIC3R_BUILD_ID OR SLIC3R_BUILD_ID STREQUAL "")
     set(SLIC3R_BUILD_ID "${Snapmaker_VERSION}")
 endif()
 
+# The CLI and GUI must use the same identity as the package metadata.
+configure_file(cmake/NativeBuildIdentity.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/NativeBuildIdentity.hpp" @ONLY)
+include_directories("${CMAKE_CURRENT_BINARY_DIR}/generated")
+
 # Create Windows RC compatible version format (comma-separated: MAJOR,MINOR,PATCH,0)
 set(SLIC3R_RC_VERSION "${ORCA_VERSION_MAJOR},${ORCA_VERSION_MINOR},${ORCA_VERSION_PATCH},0")
 

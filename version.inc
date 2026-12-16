@@ -17,7 +17,7 @@ endif()
 if(NOT DEFINED Snapmaker_VERSION)
 set(Snapmaker_VERSION "2.5.0-native-gradients.1")
 endif()
-set(MIN_FIRM_VER "1.0.0")
+set(MIN_FIRM_VER "2.0.0")
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
        Snapmaker_VERSION_MATCH ${Snapmaker_VERSION})
 set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})

@@ -66,9 +66,21 @@ cmake --build build-gradient-unit --config Release
 ctest --test-dir build-gradient-unit -C Release --output-on-failure
 ```
 
-That target has passed 13,134 assertions in three cases. Generated curves and
-sample positions exercise interpolation and bounds; malformed inputs exercise
-the parser. Full integration tests also cover feature-specific assignments,
-inactive data, modifiers and the internal filament limit. Full application builds,
-part-domain tests and actual-file acceptance are still in progress. No physical
-print or optical color claim follows from these unit checks.
+The standalone target passed 13,134 assertions in three cases. In the full
+build, all ten new native cases passed 13,178 assertions. The combined native,
+legacy serialization, gradient and resolution selection passed 22,129
+assertions in 46 cases. Each run used `--order rand --warn NoAssertions
+--rng-seed 0xBEEF`.
+
+Generated curves and sample positions exercise interpolation and bounds;
+malformed inputs exercise the parser. Model integration tests cover
+feature-specific assignments, inactive data, modifiers and the filament limit.
+
+A broader `[native],[MixedFilament]` run completed 225 cases with 215 passes,
+seven failures, one skip and two expected failures. Six failing cases contain
+assertion-free sections under `--warn NoAssertions`. The seventh is the unchanged
+hidden `config_extruder cascade` test labelled `CURRENT BUG`, selected by the
+explicit tag filter. This is not a clean full-suite result.
+
+Full application and actual-file acceptance are still in progress. No physical
+print or optical color claim follows from these checks.

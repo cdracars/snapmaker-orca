@@ -1,0 +1,12 @@
+#pragma once
+
+// Runtime and package identity share version.inc. Do not duplicate these
+// constants in source headers: CLI version checks must match written projects.
+#define SLIC3R_APP_NAME "@SLIC3R_APP_NAME@"
+#define SLIC3R_APP_KEY "@SLIC3R_APP_KEY@"
+#define SLIC3R_VERSION "@SLIC3R_VERSION@"
+#define Snapmaker_VERSION "@Snapmaker_VERSION@"
+#define MIN_FIRM_VER "@MIN_FIRM_VER@"
+#define SLIC3R_BUILD_ID "@SLIC3R_BUILD_ID@"
+#cmakedefine01 BBL_RELEASE_TO_PUBLIC
+#cmakedefine01 BBL_INTERNAL_TESTING
