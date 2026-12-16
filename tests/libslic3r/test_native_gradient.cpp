@@ -135,3 +135,27 @@ TEST_CASE("Native part gradients enforce the existing virtual filament limit", "
     config.set_key_value("mixed_filament_definitions", new ConfigOptionString(row + ",rp1"));
     REQUIRE_THROWS_WITH(prepare_native_gradient_parts(model, config), "Native per-part gradients exceed the internal filament limit");
 }
+
+TEST_CASE("Native part domains include feature-specific recipe assignments", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(1));
+    object->config.set_key_value("wall_filament", new ConfigOptionInt(5));
+    object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    object->add_volume(TriangleMesh(make_cube(20., 20., 10.)));
+    DynamicPrintConfig config;
+    config.set_key_value("dithering_local_z_whole_objects", new ConfigOptionBool(true));
+    config.set_key_value("dithering_local_z_infill", new ConfigOptionBool(true));
+    config.set_key_value("filament_colour", new ConfigOptionStrings(colours));
+    config.set_key_value("mixed_filament_definitions", new ConfigOptionString(row + ",rp1"));
+    REQUIRE(prepare_native_gradient_parts(model, config));
+    for (size_t i = 0; i < 2; ++i) {
+        const auto& part = object->volumes[i];
+        REQUIRE(part->extruder_id() == 1);
+        REQUIRE(part->config.opt_int("wall_filament") == int(6 + i));
+        REQUIRE(part->config.opt_int("sparse_infill_filament") == 1);
+        REQUIRE(part->config.opt_int("solid_infill_filament") == 1);
+    }
+}

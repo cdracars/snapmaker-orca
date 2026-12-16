@@ -33,11 +33,13 @@ sublayer height bounds that accommodate the curve. Nonlinear execution fails
 when a sampled sublayer would exceed those bounds, rather than flattening the
 curve to satisfy them.
 
-The print-only model compiler assigns a distinct internal virtual recipe to
-each eligible part. The Local-Z planner then measures its domain separately.
+The print-only model compiler assigns distinct internal virtual recipes to
+each eligible part. It uses the slicer's effective region settings, including
+wall and infill selectors. Unrelated physical-feature assignments survive. The Local-Z planner then measures its domain separately.
 The editable model's geometry, IDs and recipe assignments are unchanged.
-Painted and fuzzy volumes retain the object-domain fallback. Parameter and
-height modifiers combined with per-part gradients currently fail explicitly.
+Painted and fuzzy volumes retain the object-domain fallback. Parameter modifiers,
+height modifiers and material overrides combined with per-part gradients
+currently fail explicitly.
 The internal filament count cannot exceed the existing engine limit.
 
 The mix dialog offers linear and smooth curves, retains imported custom curves,
@@ -64,6 +66,9 @@ cmake --build build-gradient-unit --config Release
 ctest --test-dir build-gradient-unit -C Release --output-on-failure
 ```
 
-That target has passed 13,134 assertions in three cases. Full application builds,
+That target has passed 13,134 assertions in three cases. Generated curves and
+sample positions exercise interpolation and bounds; malformed inputs exercise
+the parser. Full integration tests also cover feature-specific assignments,
+inactive data, modifiers and the internal filament limit. Full application builds,
 part-domain tests and actual-file acceptance are still in progress. No physical
 print or optical color claim follows from these unit checks.
