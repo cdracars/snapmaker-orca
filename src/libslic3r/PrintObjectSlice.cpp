@@ -3080,9 +3080,12 @@ static void build_local_z_plan(PrintObject &print_object, const std::vector<std:
     const MixedFilamentManager &mixed_mgr = print->mixed_filament_manager();
     bool has_gradient_row = false;
     for (const auto &mf : mixed_mgr.mixed_filaments()) {
+        if (mf.enabled && !mf.deleted && mf.gradient_enabled && !mf.gradient_curve.empty() &&
+            (!local_z_whole_objects ||
+             !bool_from_full_config(full_cfg, "dithering_local_z_infill", print_cfg.dithering_local_z_infill.value)))
+            throw std::invalid_argument("Native nonlinear gradients require Full domain and infill subdivision");
         if (mf.gradient_enabled && mf.component_a != mf.component_b) {
             has_gradient_row = true;
-            break;
         }
     }
     if (!local_z_mode && !has_gradient_row) {
@@ -3261,10 +3264,14 @@ static void build_local_z_plan(PrintObject &print_object, const std::vector<std:
         // Linear interpolation: r1 = start + (end - start) * t
         // gradient_start and gradient_end define the range for component A
         // For gradient A→B: start=0.9, end=0.1 means A goes from 90% to 10%
-        double r_a = double(mf.gradient_start) + (double(mf.gradient_end) - double(mf.gradient_start)) * t;
+        double r_a = mf.gradient_curve.empty() ? double(mf.gradient_start) + (double(mf.gradient_end) - double(mf.gradient_start)) * t :
+                                                 sample_gradient_curve(mf.gradient_curve, t);
         r_a = std::max(0.01, std::min(0.99, r_a));
         h_a_out = r_a * base_height;
         h_b_out = (1.0 - r_a) * base_height;
+        if (!mf.gradient_curve.empty() &&
+            (std::min(h_a_out, h_b_out) < mixed_lower - 1e-6 || std::max(h_a_out, h_b_out) > mixed_upper + 1e-6))
+            throw std::invalid_argument("Native gradient curve exceeds the configured sublayer height bounds");
         return true;
     };
 

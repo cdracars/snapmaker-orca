@@ -1,0 +1,69 @@
+# Native gradient fork
+
+This experimental fork adds nonlinear Hermite curves and independent part
+domains to Snapmaker's Local-Z planner. It does not approximate curves with
+color bands or split the project's meshes. It is not an official Snapmaker
+release. The fork uses a separate application settings key.
+
+The product version is `2.5.0-native-gradients.1`. Native projects retain the
+`Snapmaker_Orca` Application prefix with that version. Stock Snapmaker 2.4.2's
+CLI rejects the newer minor version, so it cannot silently slice a nonlinear
+project as a linear gradient. Do not remove the version label to force import.
+
+## Representation and execution
+
+Existing mixed-filament rows remain valid. Two optional tokens extend them:
+
+- `rc` followed by anchors separated by `|`. Each anchor uses `:` between
+  its `x,y` or `x,y,incoming tangent,outgoing tangent` fields. For example,
+  `rc0:0.8:0:0|0.4:0.35:0:0|1:0.2:0:0`.
+- `rp1` requests a separate gradient domain for each eligible native part.
+  `rp0` retains the object domain.
+
+The existing `r1/start/end` token enables the gradient. A nonempty custom curve
+takes precedence over its linear range. Zero endpoint tangents give smoothstep.
+Missing or `nan` tangents use the default Fritsch-Carlson slopes. This follows
+OrcaSlicer's [FilamentMixer implementation at 580338b](https://github.com/OrcaSlicer/OrcaSlicer/blob/580338b4b534a4bf68f01e56ef797e42aa1ca424/src/libslic3r/FilamentMixer.cpp).
+Custom curve shares clamp to 10% through 90%, matching that representation.
+The sampler evaluates the cubic at each native layer's gradient progress.
+
+Full domain and infill subdivision are required for the new modes. The mix
+dialog enables those settings when an advanced gradient is applied. Choose
+sublayer height bounds that accommodate the curve. Nonlinear execution fails
+when a sampled sublayer would exceed those bounds, rather than flattening the
+curve to satisfy them.
+
+The print-only model compiler assigns a distinct internal virtual recipe to
+each eligible part. The Local-Z planner then measures its domain separately.
+The editable model's geometry, IDs and recipe assignments are unchanged.
+Painted and fuzzy volumes retain the object-domain fallback. Parameter and
+height modifiers combined with per-part gradients currently fail explicitly.
+The internal filament count cannot exceed the existing engine limit.
+
+The mix dialog offers linear and smooth curves, retains imported custom curves,
+and exposes per-part restart. Its preview samples the selected curve. Custom
+anchor editing remains available in the originating project editor.
+
+## Build and checks
+
+Use the normal Windows build prerequisites, including native Perl and CMake
+3.31.x. Build dependencies before configuring the application:
+
+```powershell
+cmake -S deps -B build-gradient-deps -G "Visual Studio 17 2022" -A x64 -DDESTDIR="$PWD/build-gradient-deps/prefix" -DCMAKE_BUILD_TYPE=Release
+cmake --build build-gradient-deps --config Release --target deps
+cmake -S . -B build-gradients -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$PWD/build-gradient-deps/prefix/usr/local" -DOPENSSL_ROOT_DIR="$PWD/build-gradient-deps/prefix/usr/local" -DBUILD_TESTS=ON
+cmake --build build-gradients --config Release
+```
+
+The curve-only Catch2 target can run while the full dependencies build:
+
+```powershell
+cmake -S tests/gradient_curve -B build-gradient-unit -G "Visual Studio 17 2022" -A x64
+cmake --build build-gradient-unit --config Release
+ctest --test-dir build-gradient-unit -C Release --output-on-failure
+```
+
+That target has passed 13,134 assertions in three cases. Full application builds,
+part-domain tests and actual-file acceptance are still in progress. No physical
+print or optical color claim follows from these unit checks.

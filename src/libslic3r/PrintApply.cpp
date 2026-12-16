@@ -1,4 +1,5 @@
 #include "MixedFilament.hpp"
+#include "NativeGradient.hpp"
 #include "Model.hpp"
 #include "Print.hpp"
 
@@ -1230,6 +1231,13 @@ static bool same_layer_pointillism_enabled(const MixedFilamentManager &mixed_mgr
 
 Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_config)
 {
+    if (const auto* definitions = new_full_config.option<ConfigOptionString>("mixed_filament_definitions");
+        definitions != nullptr && definitions->value.find(",rp1") != std::string::npos) {
+        Model print_model;
+        print_model.assign_copy(model);
+        if (prepare_native_gradient_parts(print_model, new_full_config))
+            return this->apply(print_model, std::move(new_full_config));
+    }
 #ifdef _DEBUG
     check_model_ids_validity(model);
 #endif /* _DEBUG */

@@ -370,27 +370,29 @@ static bool use_component_b_advanced_dither(int layer_index, int ratio_a, int ra
     return b_after > b_before;
 }
 
-static bool parse_row_definition(const std::string &row,
-                                 unsigned int      &a,
-                                 unsigned int      &b,
-                                 uint64_t          &stable_id,
-                                 bool              &enabled,
-                                 bool              &custom,
-                                 bool              &origin_auto,
-                                 int               &mix_b_percent,
-                                 bool              &pointillism_all_filaments,
-                                 std::string       &gradient_component_ids,
-                                 std::string       &gradient_component_weights,
-                                 std::string       &manual_pattern,
-                                 int               &distribution_mode,
-                                 int               &local_z_max_sublayers,
-                                 float             &component_a_surface_offset,
-                                 float             &component_b_surface_offset,
-                                 bool              &deleted,
-                                 bool              &gradient_enabled,
-                                 float             &gradient_start,
-                                 float             &gradient_end,
-                                 int               &cm_mode)
+static bool parse_row_definition(const std::string& row,
+                                 unsigned int&      a,
+                                 unsigned int&      b,
+                                 uint64_t&          stable_id,
+                                 bool&              enabled,
+                                 bool&              custom,
+                                 bool&              origin_auto,
+                                 int&               mix_b_percent,
+                                 bool&              pointillism_all_filaments,
+                                 std::string&       gradient_component_ids,
+                                 std::string&       gradient_component_weights,
+                                 std::string&       manual_pattern,
+                                 int&               distribution_mode,
+                                 int&               local_z_max_sublayers,
+                                 float&             component_a_surface_offset,
+                                 float&             component_b_surface_offset,
+                                 bool&              deleted,
+                                 bool&              gradient_enabled,
+                                 float&             gradient_start,
+                                 float&             gradient_end,
+                                 GradientCurve&     gradient_curve,
+                                 bool&              gradient_per_part,
+                                 int&               cm_mode)
 {
     auto trim_copy = [](const std::string &s) {
         size_t lo = 0;
@@ -498,6 +500,8 @@ static bool parse_row_definition(const std::string &row,
     gradient_enabled = false;
     gradient_start = MixedFilament::k_default_gradient_dominant;
     gradient_end   = MixedFilament::k_default_gradient_minority;
+    gradient_curve.points.clear();
+    gradient_per_part = false;
     cm_mode        = -1;
 
     size_t token_idx = 5;
@@ -585,6 +589,16 @@ static bool parse_row_definition(const std::string &row,
                 cm_mode = std::clamp(v, -1, 3);
             continue;
         }
+        if (tok.rfind("rc", 0) == 0) {
+            gradient_curve = parse_gradient_curve(tok.substr(2), ':');
+            continue;
+        }
+        if (tok == "rp0" || tok == "rp1") {
+            gradient_per_part = tok == "rp1";
+            continue;
+        }
+        if (tok.rfind("rp", 0) == 0)
+            throw std::invalid_argument("Invalid native per-part gradient flag");
         if (tok[0] == 'r' || tok[0] == 'R') {
             const std::string body = tok.substr(1);
             size_t s1 = body.find('/');
@@ -626,7 +640,7 @@ static bool parse_row_definition(const std::string &row,
         gradient_end   = std::clamp(gradient_end,   0.01f, 0.99f);
         
         // Ensure start and end are not too close (need meaningful gradient)
-        if (std::abs(gradient_start - gradient_end) < MixedFilament::k_min_gradient_difference) {
+        if (gradient_curve.empty() && std::abs(gradient_start - gradient_end) < MixedFilament::k_min_gradient_difference) {
             // Gradient range too small, disable gradient mode
             gradient_enabled = false;
         }
@@ -2365,6 +2379,10 @@ std::string MixedFilamentManager::serialize_custom_entries()
         if (mf.gradient_enabled)
             ss << ",r1/" << float_to_string_decimal_point(mf.gradient_start, 4) << '/'
                << float_to_string_decimal_point(mf.gradient_end, 4);
+        if (!mf.gradient_curve.empty())
+            ss << ",rc" << serialize_gradient_curve(mf.gradient_curve, ':');
+        if (mf.gradient_per_part)
+            ss << ",rp1";
         const std::string normalized_pattern = normalize_manual_pattern(mf.manual_pattern);
         if (!normalized_pattern.empty())
             ss << ',' << normalized_pattern;
@@ -2439,11 +2457,13 @@ void MixedFilamentManager::load_custom_entries(const std::string &serialized, co
         bool gradient_enabled = false;
         float gradient_start = 0.8f;
         float gradient_end   = 0.2f;
+        GradientCurve gradient_curve;
+        bool          gradient_per_part = false;
         int   cm_mode = -1;
         if (!parse_row_definition(row, a, b, stable_id, enabled, custom, origin_auto, mix, pointillism_all_filaments,
                                   gradient_component_ids, gradient_component_weights, manual_pattern, distribution_mode,
-                                  local_z_max_sublayers, component_a_surface_offset, component_b_surface_offset, deleted,
-                                  gradient_enabled, gradient_start, gradient_end, cm_mode)) {
+                                  local_z_max_sublayers, component_a_surface_offset, component_b_surface_offset, deleted, gradient_enabled,
+                                  gradient_start, gradient_end, gradient_curve, gradient_per_part, cm_mode)) {
             ++skipped_rows;
             BOOST_LOG_TRIVIAL(warning) << "MixedFilamentManager::load_custom_entries invalid row format: " << row;
             continue;
@@ -2514,6 +2534,11 @@ void MixedFilamentManager::load_custom_entries(const std::string &serialized, co
             mf.gradient_enabled = gradient_enabled;
             mf.gradient_start   = gradient_start;
             mf.gradient_end     = gradient_end;
+            mf.gradient_curve    = gradient_curve;
+            mf.gradient_per_part = gradient_per_part;
+            if (mf.enabled && !mf.deleted && mf.gradient_enabled && (!mf.gradient_curve.empty() || mf.gradient_per_part) &&
+                !is_simple_gradient(mf))
+                throw std::invalid_argument("Native advanced gradients require a two-component recipe without a manual pattern");
             disable_pointillism_mode(mf);
 
             rebuilt.push_back(std::move(mf));
@@ -2550,6 +2575,11 @@ void MixedFilamentManager::load_custom_entries(const std::string &serialized, co
         mf.gradient_enabled = gradient_enabled;
         mf.gradient_start   = gradient_start;
         mf.gradient_end     = gradient_end;
+        mf.gradient_curve    = gradient_curve;
+        mf.gradient_per_part = gradient_per_part;
+        if (mf.enabled && !mf.deleted && mf.gradient_enabled && (!mf.gradient_curve.empty() || mf.gradient_per_part) &&
+            !is_simple_gradient(mf))
+            throw std::invalid_argument("Native advanced gradients require a two-component recipe without a manual pattern");
         disable_pointillism_mode(mf);
         rebuilt.push_back(std::move(mf));
         ++loaded_rows;

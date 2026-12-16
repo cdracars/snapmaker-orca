@@ -150,6 +150,11 @@ private:
 
     ScalableButton*         m_btn_swap_gradient_dir = nullptr;
     int                     m_gradient_direction   = 0;
+    wxChoice*               m_gradient_curve_choice   = nullptr;
+    wxCheckBox*             m_gradient_per_part_check = nullptr;
+    Slic3r::GradientCurve   m_imported_gradient_curve;
+    float                   m_gradient_low  = MixedFilament::k_default_gradient_minority;
+    float                   m_gradient_high = MixedFilament::k_default_gradient_dominant;
 
     double m_tri_wx{1.0/3.0}, m_tri_wy{1.0/3.0}, m_tri_wz{1.0/3.0};
     bool   m_tri_dragging{false};
