@@ -655,14 +655,16 @@ void GLModel::render()
 
 void GLModel::render(const std::pair<size_t, size_t>& range)
 {
-    if (m_render_disabled)
+    if (m_render_disabled || range.second == range.first)
         return;
+    render(range, wxGetApp().get_current_shader());
+}
 
-    if (range.second == range.first)
-        return;
+void GLModel::render(GLShaderProgram* shader) { render(std::make_pair<size_t, size_t>(0, indices_count()), shader); }
 
-    GLShaderProgram* shader = wxGetApp().get_current_shader();
-    if (shader == nullptr)
+void GLModel::render(const std::pair<size_t, size_t>& range, GLShaderProgram* shader)
+{
+    if (m_render_disabled || range.second == range.first || shader == nullptr)
         return;
 
     // sends data to gpu if not done yet

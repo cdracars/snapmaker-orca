@@ -542,16 +542,10 @@ TEST_CASE("Shared material overrides survive native 3MF save reload and slicing"
     for (int round = 0; round < 2; ++round) {
         {
             INFO("save/reload round " << round);
-            DynamicPrintConfig saved_config;
-            for (const char* key :
-                 {"filament_colour", "filament_type", "filament_diameter", "mixed_filament_definitions", "dithering_local_z_mode",
-                  "dithering_local_z_whole_objects", "dithering_local_z_infill", "mixed_filament_height_lower_bound",
-                  "mixed_filament_height_upper_bound", "layer_height", "initial_layer_print_height"})
-                saved_config.set_key_value(key, config.option(key)->clone());
             StoreParams params;
             params.path     = path.c_str();
             params.model    = &model;
-            params.config   = &saved_config;
+            params.config   = &config;
             params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SkipStatic | SaveStrategy::SkipAuxiliary;
             REQUIRE(store_bbs_3mf(params));
             if (artifacts != nullptr)

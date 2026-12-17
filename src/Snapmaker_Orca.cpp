@@ -3360,6 +3360,10 @@ int CLI::run(int argc, char **argv)
         }
 
         translate_models(partplate_list, m_print_config);
+    } else {
+        // Standard 3MF build items need plate membership before a CLI save.
+        // Without it, model_settings.config declares an empty plate on reload.
+        partplate_list.reload_all_objects(false, -1);
     }
 
     /*for (ModelObject *model_object : m_models[0].objects)

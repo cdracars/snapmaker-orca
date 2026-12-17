@@ -81,10 +81,13 @@ and serialized material projects have independent toolpath checks in the
 YAB preserves the table only for explicit native-fork output. Other targets
 refuse it. The internal filament count retains the existing engine limit.
 
-The native exporter integration uses the fixture's serializable project-setting
-subset and full defaults for slicing. CLI `--export-3mf` still crashes on an
-unchanged project in both the previous and current builds. Native save/reload
-coverage does not qualify that CLI path or GUI Save As.
+The CLI export follow-up removes the reduced-setting workaround. Static enum
+vectors now receive their definition's name table, and offscreen thumbnail
+rendering uses an explicit shader without GUI preferences. Standard build items
+also receive plate membership when input plate metadata is absent. The full
+configuration now saves and reloads in the native integration test. See
+[CLI project export](CliProjectExport.md) for actual-file acceptance and the
+remaining GUI Save As boundary.
 
 The mix dialog offers linear and smooth curves, retains imported custom curves,
 and exposes per-part restart. Its preview samples the selected curve. Custom
