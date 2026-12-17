@@ -32,12 +32,15 @@ Missing or `nan` tangents use the default Fritsch-Carlson slopes. This follows
 OrcaSlicer's [FilamentMixer implementation at 580338b](https://github.com/OrcaSlicer/OrcaSlicer/blob/580338b4b534a4bf68f01e56ef797e42aa1ca424/src/libslic3r/FilamentMixer.cpp).
 Custom curve shares clamp to 10% through 90%, matching that representation.
 The sampler evaluates the cubic at each native layer's gradient progress.
+Active advanced gradients require two ingredients without a manual pattern.
 
 Full domain and infill subdivision are required for the new modes. The mix
 dialog enables those settings when an advanced gradient is applied. Choose
 sublayer height bounds that accommodate the curve. Nonlinear execution fails
 when a sampled sublayer would exceed those bounds, rather than flattening the
 curve to satisfy them.
+The first layer follows the existing unsplit path. Its nominal height is not
+subject to sublayer bounds; later generated sublayers remain checked.
 
 The print-only model compiler assigns distinct internal virtual recipes to
 each eligible part. It uses the slicer's effective region settings, including
@@ -108,3 +111,15 @@ Orca profile adapter. Sixteen independent forward and return archive comparisons
 passed. See YAB's [acceptance record](https://github.com/cdracars/yab3u1/blob/feat/snapmaker-native-gradients/docs/snapmaker-native-gradients.md)
 for commands and scope. No physical print or optical color claim follows from
 these checks.
+
+The actual-file first-layer regression uses the prepared smooth cube. It checks
+a 0.3 mm unsplit first layer, later sublayers within 0.01 through 0.2 mm, and a
+paired invalid 0.15 mm upper bound that must still fail without G-code:
+
+```powershell
+python tests/gradient_curve/check_first_layer.py <cube-smooth-object.3mf> <slicer.exe> <fresh-output>
+```
+
+The original native build rejected the valid case. The regression records both
+case hashes and the executable and engine DLL hashes. Every archive member
+other than project settings must match the source file.
