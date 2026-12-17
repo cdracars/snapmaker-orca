@@ -749,6 +749,15 @@ protected:
                 assert(def != nullptr);
                 if (def->default_value)
                     opt->set(def->default_value.get());
+                // Generic enum vectors copy values only. Static members also
+                // need their definition's lookup table before they are cloned
+                // into a dynamic project or serialized directly.
+                if (opt->type() == coEnums) {
+                    if (opt->nullable())
+                        static_cast<ConfigOptionEnumsGenericNullable*>(opt)->keys_map = def->enum_keys_map;
+                    else
+                        static_cast<ConfigOptionEnumsGeneric*>(opt)->keys_map = def->enum_keys_map;
+                }
             }
         }
 

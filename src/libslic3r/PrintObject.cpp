@@ -3273,7 +3273,11 @@ static void apply_to_print_region_config(PrintRegionConfig &out, const DynamicPr
             }
 }
 
-PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &default_or_parent_region_config, const DynamicPrintConfig *layer_range_config, const ModelVolume &volume, size_t num_extruders)
+PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig&  default_or_parent_region_config,
+                                                  const DynamicPrintConfig* layer_range_config,
+                                                  const ModelVolume&        volume,
+                                                  size_t                    num_extruders,
+                                                  const ModelVolume*        native_gradient_part)
 {
     PrintRegionConfig config = default_or_parent_region_config;
     if (volume.is_model_part()) {
@@ -3284,16 +3288,23 @@ PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &defau
         // default_or_parent_region_config contains parent PrintRegion config, which already contains ModelVolume's config.
     }
     apply_to_print_region_config(config, volume.config.get());
-    if (! volume.material_id().empty())
+    if (!volume.material_id().empty())
         apply_to_print_region_config(config, volume.material()->config.get());
     if (layer_range_config != nullptr) {
         // Not applicable to modifiers.
         assert(volume.is_model_part());
-    	apply_to_print_region_config(config, *layer_range_config);
+        apply_to_print_region_config(config, *layer_range_config);
     }
+    if (native_gradient_part == nullptr && volume.is_model_part())
+        native_gradient_part = &volume;
+    if (native_gradient_part != nullptr)
+        for (ConfigOptionInt* filament : {&config.wall_filament, &config.sparse_infill_filament, &config.solid_infill_filament})
+            if (const auto alias = native_gradient_part->native_gradient_filaments.find(filament->value);
+                alias != native_gradient_part->native_gradient_filaments.end())
+                filament->value = alias->second;
     // Clamp invalid extruders to the default extruder (with index 1).
-    clamp_exturder_to_default(config.sparse_infill_filament,       num_extruders);
-    clamp_exturder_to_default(config.wall_filament,    num_extruders);
+    clamp_exturder_to_default(config.sparse_infill_filament, num_extruders);
+    clamp_exturder_to_default(config.wall_filament, num_extruders);
     clamp_exturder_to_default(config.solid_infill_filament, num_extruders);
     if (config.sparse_infill_density.value < 0.00011f)
         // Switch of infill for very low infill rates, also avoid division by zero in infill generator for these very low rates.
@@ -3301,7 +3312,8 @@ PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &defau
         config.sparse_infill_density.value = 0;
     else
         config.sparse_infill_density.value = std::min(config.sparse_infill_density.value, 100.);
-    if (config.fuzzy_skin.value != FuzzySkinType::None && (config.fuzzy_skin_point_distance.value < 0.01 || config.fuzzy_skin_thickness.value < 0.001))
+    if (config.fuzzy_skin.value != FuzzySkinType::None &&
+        (config.fuzzy_skin_point_distance.value < 0.01 || config.fuzzy_skin_thickness.value < 0.001))
         config.fuzzy_skin.value = FuzzySkinType::None;
     return config;
 }

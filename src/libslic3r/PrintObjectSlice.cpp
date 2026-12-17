@@ -3080,9 +3080,12 @@ static void build_local_z_plan(PrintObject &print_object, const std::vector<std:
     const MixedFilamentManager &mixed_mgr = print->mixed_filament_manager();
     bool has_gradient_row = false;
     for (const auto &mf : mixed_mgr.mixed_filaments()) {
+        if (mf.enabled && !mf.deleted && mf.gradient_enabled && !mf.gradient_curve.empty() &&
+            (!local_z_whole_objects ||
+             !bool_from_full_config(full_cfg, "dithering_local_z_infill", print_cfg.dithering_local_z_infill.value)))
+            throw std::invalid_argument("Native nonlinear gradients require Full domain and infill subdivision");
         if (mf.gradient_enabled && mf.component_a != mf.component_b) {
             has_gradient_row = true;
-            break;
         }
     }
     if (!local_z_mode && !has_gradient_row) {
@@ -3243,17 +3246,41 @@ static void build_local_z_plan(PrintObject &print_object, const std::vector<std:
         layers = fill_continuous_layer_range(layers);
     }
 
-    auto effective_gradient_heights_for_row = [&](size_t row_idx, size_t layer_id, double base_height,
-                                                  double &h_a_out, double &h_b_out) -> bool {
-        if (row_idx >= mixed_rows.size() || base_height <= EPSILON) return false;
-        const MixedFilament &mf = mixed_rows[row_idx];
-        if (!mf.gradient_enabled || mf.component_a == mf.component_b) return false;
+    // A modifier can replace a part's recipe at its bottom, top, or middle.
+    // Keep aliases on the complete printable part domain instead of restarting
+    // the curve at the first layer where that recipe happens to remain active.
+    for (const ModelVolume* volume : print_object.model_object()->volumes) {
+        if (volume->native_gradient_filaments.empty())
+            continue;
+        const auto       bounds = volume->mesh().transformed_bounding_box(print_object.trafo_centered() * volume->get_matrix());
+        std::vector<int> layers;
+        for (size_t layer_id = 0; layer_id < print_object.layer_count(); ++layer_id) {
+            const double z = print_object.get_layer(int(layer_id))->slice_z;
+            if (z >= bounds.min.z() - EPSILON && z <= bounds.max.z() + EPSILON)
+                layers.push_back(int(layer_id));
+        }
+        for (const auto& alias : volume->native_gradient_filaments) {
+            const int row_idx = mixed_mgr.mixed_index_from_filament_id(alias.second, num_physical);
+            if (row_idx >= 0 && size_t(row_idx) < per_row_gradient_layers.size())
+                per_row_gradient_layers[size_t(row_idx)] = layers;
+        }
+    }
+
+    auto effective_gradient_heights_for_row = [&](size_t row_idx, size_t layer_id, double base_height, double& h_a_out,
+                                                  double& h_b_out) -> bool {
+        if (row_idx >= mixed_rows.size() || base_height <= EPSILON)
+            return false;
+        const MixedFilament& mf = mixed_rows[row_idx];
+        if (!mf.gradient_enabled || mf.component_a == mf.component_b)
+            return false;
         const auto &layers = per_row_gradient_layers[row_idx];
-        if (layers.empty()) return false;
+        if (layers.empty())
+            return false;
         const int li    = int(layer_id);
         const int first = layers.front();
         const int last  = layers.back();
-        if (li < first || li > last) return false;
+        if (li < first || li > last)
+            return false;
         const int idx = li - first;  // Index within the gradient run (0-based)
         const int N = last - first + 1;  // Total number of layers in the run
         const double t = (N > 0) ? (2.0 * double(idx) + 1.0) / (2.0 * double(N)) : 0.5;
@@ -3261,10 +3288,16 @@ static void build_local_z_plan(PrintObject &print_object, const std::vector<std:
         // Linear interpolation: r1 = start + (end - start) * t
         // gradient_start and gradient_end define the range for component A
         // For gradient A→B: start=0.9, end=0.1 means A goes from 90% to 10%
-        double r_a = double(mf.gradient_start) + (double(mf.gradient_end) - double(mf.gradient_start)) * t;
+        double r_a = mf.gradient_curve.empty() ? double(mf.gradient_start) + (double(mf.gradient_end) - double(mf.gradient_start)) * t :
+                                                 sample_gradient_curve(mf.gradient_curve, t);
         r_a = std::max(0.01, std::min(0.99, r_a));
-        h_a_out = r_a * base_height;
-        h_b_out = (1.0 - r_a) * base_height;
+        h_a_out    = r_a * base_height;
+        h_b_out    = (1.0 - r_a) * base_height;
+        // Layer zero remains unsplit. Keep its sample in the native progress
+        // domain, but enforce sublayer bounds only on subsequent layers.
+        if (layer_id > 0 && !mf.gradient_curve.empty() &&
+            (std::min(h_a_out, h_b_out) < mixed_lower - 1e-6 || std::max(h_a_out, h_b_out) > mixed_upper + 1e-6))
+            throw std::invalid_argument("Native gradient curve exceeds the configured sublayer height bounds");
         return true;
     };
 

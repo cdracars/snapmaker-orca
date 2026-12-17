@@ -2,6 +2,8 @@
 #ifndef slic3r_MixedFilament_hpp_
 #define slic3r_MixedFilament_hpp_
 
+#include "GradientCurve.hpp"
+
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -79,6 +81,8 @@ struct MixedFilament
     bool  gradient_enabled = false;
     float gradient_start = k_default_gradient_dominant;
     float gradient_end   = k_default_gradient_minority;
+    GradientCurve gradient_curve;
+    bool          gradient_per_part = false;
 
     // Additional XY surface offsets, in mm, applied when this mixed row
     // resolves to component A or B for an entire layer. Positive values
@@ -110,28 +114,18 @@ struct MixedFilament
     {
         constexpr float k_surface_offset_epsilon = 1e-6f;
         constexpr float k_gradient_epsilon       = 1e-4f;
-        return component_a == rhs.component_a &&
-               component_b == rhs.component_b &&
-               stable_id   == rhs.stable_id   &&
-               ratio_a     == rhs.ratio_a     &&
-               ratio_b     == rhs.ratio_b     &&
-               mix_b_percent == rhs.mix_b_percent &&
-               manual_pattern == rhs.manual_pattern &&
-               gradient_component_ids == rhs.gradient_component_ids &&
-               gradient_component_weights == rhs.gradient_component_weights &&
-               pointillism_all_filaments == rhs.pointillism_all_filaments &&
-               distribution_mode == rhs.distribution_mode &&
-               local_z_max_sublayers == rhs.local_z_max_sublayers &&
-               gradient_enabled == rhs.gradient_enabled &&
+        return component_a == rhs.component_a && component_b == rhs.component_b && stable_id == rhs.stable_id && ratio_a == rhs.ratio_a &&
+               ratio_b == rhs.ratio_b && mix_b_percent == rhs.mix_b_percent && manual_pattern == rhs.manual_pattern &&
+               gradient_component_ids == rhs.gradient_component_ids && gradient_component_weights == rhs.gradient_component_weights &&
+               pointillism_all_filaments == rhs.pointillism_all_filaments && distribution_mode == rhs.distribution_mode &&
+               local_z_max_sublayers == rhs.local_z_max_sublayers && gradient_enabled == rhs.gradient_enabled &&
                std::abs(gradient_start - rhs.gradient_start) <= k_gradient_epsilon &&
-               std::abs(gradient_end   - rhs.gradient_end)   <= k_gradient_epsilon &&
+               std::abs(gradient_end - rhs.gradient_end) <= k_gradient_epsilon && gradient_curve == rhs.gradient_curve &&
+               gradient_per_part == rhs.gradient_per_part &&
                std::abs(component_a_surface_offset - rhs.component_a_surface_offset) <= k_surface_offset_epsilon &&
                std::abs(component_b_surface_offset - rhs.component_b_surface_offset) <= k_surface_offset_epsilon &&
-               enabled      == rhs.enabled &&
-               deleted      == rhs.deleted &&
-               custom       == rhs.custom &&
-               origin_auto  == rhs.origin_auto &&
-               ui_mode      == rhs.ui_mode;
+               enabled == rhs.enabled && deleted == rhs.deleted && custom == rhs.custom && origin_auto == rhs.origin_auto &&
+               ui_mode == rhs.ui_mode;
     }
     bool operator!=(const MixedFilament &rhs) const { return !(*this == rhs); }
 };

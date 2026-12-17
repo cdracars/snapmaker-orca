@@ -183,6 +183,9 @@ MixedFilamentDialog::MixedFilamentDialog(wxWindow* parent,
     // Direction 1: B→A (component_b starts dominant, transitions to component_a)
     //              Implemented as: gradient_start < gradient_end (e.g., 0.2 → 0.8)
     m_gradient_direction = (existing.gradient_start >= existing.gradient_end) ? 0 : 1;
+    m_imported_gradient_curve = existing.gradient_curve;
+    m_gradient_low            = std::min(existing.gradient_start, existing.gradient_end);
+    m_gradient_high           = std::max(existing.gradient_start, existing.gradient_end);
 
     // Restore tri-picker weights from slash-separated weight string
     if (m_current_mode == MODE_RATIO && !existing.gradient_component_weights.empty()) {
@@ -919,15 +922,20 @@ void MixedFilamentDialog::build_ui()
                 int ib = std::max(0, std::min(get_filament_index(1), (int)m_filament_colours.size()-1));
                 wxColour ca = parse_mixed_color(m_filament_colours[ia]);
                 wxColour cb = parse_mixed_color(m_filament_colours[ib]);
-                if (m_gradient_direction != 0)
-                    std::swap(ca, cb);
                 wxImage img(sz.GetWidth(), sz.GetHeight());
                 unsigned char* data = img.GetData();
                 // Vertical gradient: top = cb-last, bottom = ca-first
                 // (t=1.0 at top→pure cb, t=0 at bottom→pure ca, matching gradient_start/end direction 0)
                 for (int y = 0; y < sz.GetHeight(); ++y) {
                     float t = (sz.GetHeight() > 1) ? 1.0f - float(y) / float(sz.GetHeight() - 1) : 0.5f;
-                    wxColour c = blend_pair_filament_mixer(ca, cb, t);
+                    const int    mode     = m_gradient_curve_choice ? m_gradient_curve_choice->GetSelection() : 0;
+                    const double start    = m_gradient_direction == 0 ? m_gradient_high : m_gradient_low;
+                    const double end      = m_gradient_direction == 0 ? m_gradient_low : m_gradient_high;
+                    const double progress = mode == 1 ? t * t * (3. - 2. * t) : t;
+                    const double share    = mode == 2 && !m_imported_gradient_curve.empty() ?
+                                                sample_gradient_curve(m_imported_gradient_curve, t) :
+                                                start + (end - start) * progress;
+                    wxColour     c        = blend_pair_filament_mixer(ca, cb, float(1. - share));
                     for (int x = 0; x < sz.GetWidth(); ++x) {
                         int idx = (y * sz.GetWidth() + x) * 3;
                         data[idx]   = c.Red();
@@ -946,6 +954,22 @@ void MixedFilamentDialog::build_ui()
             dc.DrawRectangle(0, 0, sz.x, sz.y);
         });
         m_gradient_effect_card_sizer->Add(m_preview_panel, 0, wxALIGN_LEFT | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(16));
+
+        auto* curve_label = new wxStaticText(m_gradient_effect_card, wxID_ANY, _L("Transition"));
+        m_gradient_effect_card_sizer->Add(curve_label, 0, wxLEFT | wxRIGHT, FromDIP(16));
+        m_gradient_curve_choice = new wxChoice(m_gradient_effect_card, wxID_ANY);
+        m_gradient_curve_choice->Append(_L("Linear"));
+        m_gradient_curve_choice->Append(_L("Smooth start and finish"));
+        if (!m_imported_gradient_curve.empty())
+            m_gradient_curve_choice->Append(_L("Imported custom curve"));
+        m_gradient_curve_choice->SetSelection(m_imported_gradient_curve.empty() ? 0 : 2);
+        m_gradient_effect_card_sizer->Add(m_gradient_curve_choice, 0, wxEXPAND | wxALL, FromDIP(16));
+        m_gradient_curve_choice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { update_preview(); });
+        m_gradient_per_part_check = new wxCheckBox(m_gradient_effect_card, wxID_ANY, _L("Restart gradient for each part"));
+        m_gradient_per_part_check->SetValue(m_result.gradient_per_part);
+        m_gradient_per_part_check->SetToolTip(_L("Painted and fuzzy volumes use the object gradient domain."));
+        m_gradient_effect_card_sizer->Add(m_gradient_per_part_check, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(16));
+        m_gradient_per_part_check->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { update_preview(); });
 
         m_gradient_effect_card->SetSizer(m_gradient_effect_card_sizer);
         m_gradient_effect_card->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent& evt) { this->SetFocus(); evt.Skip(); });
@@ -3422,14 +3446,26 @@ void MixedFilamentDialog::collect_result()
         
         if (m_gradient_direction == 0) {
             // A→B: component_a goes from dominant to minority
-            m_result.gradient_start = MixedFilament::k_default_gradient_dominant;
-            m_result.gradient_end   = MixedFilament::k_default_gradient_minority;
+            m_result.gradient_start = m_gradient_high;
+            m_result.gradient_end   = m_gradient_low;
         } else {
             // B→A: component_a goes from minority to dominant
-            m_result.gradient_start = MixedFilament::k_default_gradient_minority;
-            m_result.gradient_end   = MixedFilament::k_default_gradient_dominant;
+            m_result.gradient_start = m_gradient_low;
+            m_result.gradient_end   = m_gradient_high;
         }
-        
+
+        {
+            const int mode = m_gradient_curve_choice ? m_gradient_curve_choice->GetSelection() :
+                                                       (m_imported_gradient_curve.empty() ? 0 : 2);
+            m_result.gradient_curve.points.clear();
+            if (mode == 1)
+                m_result.gradient_curve.points = {{0., m_result.gradient_start, 0., 0.}, {1., m_result.gradient_end, 0., 0.}};
+            else if (mode == 2)
+                m_result.gradient_curve = m_imported_gradient_curve;
+            if (m_gradient_per_part_check)
+                m_result.gradient_per_part = m_gradient_per_part_check->GetValue();
+        }
+
         // Mid-blend layer ratio (50%) keeps non-gradient consumers consistent.
         m_result.mix_b_percent = 50;
         m_result.ratio_a = 1;

@@ -1,0 +1,512 @@
+{
+  "status": "unreproduced; unresolved; no renderer fix",
+  "native_runtime_commit": "eee1b2e37bcf4fdabc832e07569e483032cd4dc7",
+  "gpu": "AMD Radeon RX 7600",
+  "driver_version": "32.0.32031.5009",
+  "runtime_sha256": {
+    "snapmaker-orca.exe": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+    "Snapmaker_Orca.dll": "1bb35c5426ba76171cb7d2d4015721b85f90c9d011ee80ec456ae493c10bc6a0"
+  },
+  "actual_files": [
+    {
+      "case": "shared",
+      "source": "tests\\fixtures\\native-material-overrides\\shared-gradient.3mf",
+      "source_sha256": "49789d49facfbb528929069f2fcbf1cb66875502b29347ae6bb5e18ecaebf253",
+      "saved": "shared-baseline-1.3mf",
+      "saved_sha256": "a875b8673dede02707587efa5a3e6e4def75332cd1dab5fe41bbaba5bd437c0e",
+      "archive_check": {
+        "triangles": 36,
+        "materials": 2,
+        "gradients": 1,
+        "xy_translation_mm": [
+          0.0,
+          -8.999999892012056e-07
+        ],
+        "maximum_coordinate_error_mm": 1.8000000068241206e-06,
+        "coordinate_tolerance_mm": 1e-05,
+        "source_sha256": "49789d49facfbb528929069f2fcbf1cb66875502b29347ae6bb5e18ecaebf253",
+        "output_sha256": "a875b8673dede02707587efa5a3e6e4def75332cd1dab5fe41bbaba5bd437c0e",
+        "profile": {
+          "filament_z_hop_types": [
+            "nil",
+            "nil",
+            "nil",
+            "nil"
+          ],
+          "fuzzy_skin": "none",
+          "fuzzy_skin_point_distance": "0.3",
+          "fuzzy_skin_thickness": "0.2",
+          "initial_layer_print_height": "0.1",
+          "layer_height": "0.2",
+          "sparse_infill_density": "15%",
+          "wall_loops": "2",
+          "mixed_color_layer_height_a": "0",
+          "mixed_color_layer_height_b": "0",
+          "mixed_filament_gradient_mode": "0",
+          "mixed_filament_advanced_dithering": "0",
+          "mixed_filament_height_lower_bound": "0.01",
+          "mixed_filament_height_upper_bound": "0.2",
+          "dithering_z_step_size": "0",
+          "dithering_local_z_mode": "1",
+          "dithering_step_painted_zones_only": "1",
+          "dithering_local_z_whole_objects": "1",
+          "dithering_local_z_infill": "1",
+          "dithering_local_z_direct_multicolor": "1"
+        },
+        "height_ranges": [],
+        "thumbnails": [
+          "Metadata/plate_1.png",
+          "Metadata/plate_1_small.png",
+          "Metadata/plate_no_light_1.png"
+        ]
+      },
+      "decoded_nonblank_thumbnails": [
+        {
+          "file": "Metadata/plate_1.png",
+          "width": 512,
+          "height": 512
+        },
+        {
+          "file": "Metadata/plate_1_small.png",
+          "width": 128,
+          "height": 128
+        },
+        {
+          "file": "Metadata/plate_no_light_1.png",
+          "width": 512,
+          "height": 512
+        }
+      ],
+      "gui_save_as": 1,
+      "gui_reopen": 1
+    },
+    {
+      "case": "parrot",
+      "source": "analysis-previews\\painted-fuzzy-gradients-20261217\\download-parrot\\session-native-gradient.3mf",
+      "source_sha256": "baaa0cf7053414a20591a4809f47f03ee557cd246f70d9cf2ec5a405b11fbeb8",
+      "saved": "parrot-baseline-1.3mf",
+      "saved_sha256": "5b50a5cbd3bc2135ab3e64bcd4571d17c283f937d90f633d3c18073527855e7a",
+      "archive_check": {
+        "triangles": 81686,
+        "materials": 0,
+        "gradients": 5,
+        "xy_translation_mm": [
+          -2.933186351583572e-07,
+          1.199999815071351e-07
+        ],
+        "maximum_coordinate_error_mm": 4.584723001244129e-08,
+        "coordinate_tolerance_mm": 1e-05,
+        "source_sha256": "baaa0cf7053414a20591a4809f47f03ee557cd246f70d9cf2ec5a405b11fbeb8",
+        "output_sha256": "5b50a5cbd3bc2135ab3e64bcd4571d17c283f937d90f633d3c18073527855e7a",
+        "profile": {
+          "filament_z_hop_types": [
+            "nil",
+            "nil",
+            "nil",
+            "nil"
+          ],
+          "fuzzy_skin": "none",
+          "fuzzy_skin_point_distance": "0.3",
+          "fuzzy_skin_thickness": "0.2",
+          "initial_layer_print_height": "0.1",
+          "layer_height": "0.2",
+          "sparse_infill_density": "15%",
+          "wall_loops": "2",
+          "mixed_color_layer_height_a": "0",
+          "mixed_color_layer_height_b": "0",
+          "mixed_filament_gradient_mode": "0",
+          "mixed_filament_advanced_dithering": "0",
+          "mixed_filament_height_lower_bound": "0.01",
+          "mixed_filament_height_upper_bound": "0.2",
+          "dithering_z_step_size": "0",
+          "dithering_local_z_mode": "1",
+          "dithering_step_painted_zones_only": "1",
+          "dithering_local_z_whole_objects": "1",
+          "dithering_local_z_infill": "1",
+          "dithering_local_z_direct_multicolor": "1"
+        },
+        "height_ranges": [],
+        "thumbnails": [
+          "Metadata/plate_1.png",
+          "Metadata/plate_1_small.png",
+          "Metadata/plate_no_light_1.png"
+        ]
+      },
+      "decoded_nonblank_thumbnails": [
+        {
+          "file": "Metadata/plate_1.png",
+          "width": 512,
+          "height": 512
+        },
+        {
+          "file": "Metadata/plate_1_small.png",
+          "width": 128,
+          "height": 128
+        },
+        {
+          "file": "Metadata/plate_no_light_1.png",
+          "width": 512,
+          "height": 512
+        }
+      ],
+      "gui_save_as": 1,
+      "gui_reopen": 1
+    }
+  ],
+  "health": [
+    {
+      "file": "calibration-paused-health.json",
+      "stage": "CONTROL: debugger-paused owned GUI; not a GPU reproduction",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:57:05.3552888Z",
+          "responding": false,
+          "cpu_seconds": 248.421875
+        },
+        {
+          "utc": "2026-12-17T17:57:10.6726169Z",
+          "responding": false,
+          "cpu_seconds": 248.421875
+        },
+        {
+          "utc": "2026-12-17T17:57:15.9511158Z",
+          "responding": false,
+          "cpu_seconds": 248.421875
+        }
+      ],
+      "sustained_unresponsive": true
+    },
+    {
+      "file": "calibration-resumed-health.json",
+      "stage": "CONTROL: owned GUI resumed after debugger detach",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:57:22.3601279Z",
+          "responding": true,
+          "cpu_seconds": 249.09375
+        },
+        {
+          "utc": "2026-12-17T17:57:22.6738679Z",
+          "responding": true,
+          "cpu_seconds": 249.09375
+        },
+        {
+          "utc": "2026-12-17T17:57:22.9402653Z",
+          "responding": true,
+          "cpu_seconds": 249.109375
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "final-calibration-paused-health.json",
+      "stage": "CONTROL: debugger-paused owned GUI; not a GPU reproduction",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "process_started_utc": "2026-12-17T17:34:44.7097678Z",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:59:46.3516271Z",
+          "responding": false,
+          "cpu_seconds": 274.59375,
+          "completed_utc": "2026-12-17T17:59:51.3580594Z"
+        },
+        {
+          "utc": "2026-12-17T17:59:51.6702022Z",
+          "responding": false,
+          "cpu_seconds": 274.59375,
+          "completed_utc": "2026-12-17T17:59:56.6848340Z"
+        },
+        {
+          "utc": "2026-12-17T17:59:56.9371138Z",
+          "responding": false,
+          "cpu_seconds": 274.59375,
+          "completed_utc": "2026-12-17T18:00:01.9508474Z"
+        }
+      ],
+      "sustained_unresponsive": true
+    },
+    {
+      "file": "final-calibration-resumed-health.json",
+      "stage": "CONTROL: owned GUI resumed after debugger detach",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "process_started_utc": "2026-12-17T17:34:44.7097678Z",
+      "samples": [
+        {
+          "utc": "2026-12-17T18:00:03.4040544Z",
+          "responding": true,
+          "cpu_seconds": 275.34375,
+          "completed_utc": "2026-12-17T18:00:03.4110511Z"
+        },
+        {
+          "utc": "2026-12-17T18:00:03.7128600Z",
+          "responding": true,
+          "cpu_seconds": 275.359375,
+          "completed_utc": "2026-12-17T18:00:03.7138604Z"
+        },
+        {
+          "utc": "2026-12-17T18:00:03.9782370Z",
+          "responding": true,
+          "cpu_seconds": 275.359375,
+          "completed_utc": "2026-12-17T18:00:03.9787994Z"
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "final-probe-health.json",
+      "stage": "final probe version on resumed parrot GUI",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "process_started_utc": "2026-12-17T17:34:44.7097678Z",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:59:22.6282062Z",
+          "responding": true,
+          "cpu_seconds": 269.46875,
+          "completed_utc": "2026-12-17T17:59:22.6346200Z"
+        },
+        {
+          "utc": "2026-12-17T17:59:22.9356088Z",
+          "responding": true,
+          "cpu_seconds": 269.640625,
+          "completed_utc": "2026-12-17T17:59:22.9366176Z"
+        },
+        {
+          "utc": "2026-12-17T17:59:23.1960526Z",
+          "responding": true,
+          "cpu_seconds": 269.828125,
+          "completed_utc": "2026-12-17T17:59:23.1966432Z"
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "loaded-shared-health.json",
+      "stage": "baseline shared file loaded",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:37:20.6709562Z",
+          "responding": true,
+          "cpu_seconds": 41.953125
+        },
+        {
+          "utc": "2026-12-17T17:37:20.9729112Z",
+          "responding": true,
+          "cpu_seconds": 42.15625
+        },
+        {
+          "utc": "2026-12-17T17:37:21.2374107Z",
+          "responding": true,
+          "cpu_seconds": 42.15625
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "preview-shared-health.json",
+      "stage": "baseline shared preview after maximize and repeated save",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:50:44.6374147Z",
+          "responding": true,
+          "cpu_seconds": 168.5625
+        },
+        {
+          "utc": "2026-12-17T17:50:44.9434885Z",
+          "responding": true,
+          "cpu_seconds": 168.75
+        },
+        {
+          "utc": "2026-12-17T17:50:45.2086579Z",
+          "responding": true,
+          "cpu_seconds": 168.84375
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "reloaded-parrot-health.json",
+      "stage": "baseline painted parrot reopened after minimize restore",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:56:31.3800313Z",
+          "responding": true,
+          "cpu_seconds": 244.203125
+        },
+        {
+          "utc": "2026-12-17T17:56:31.6884734Z",
+          "responding": true,
+          "cpu_seconds": 244.453125
+        },
+        {
+          "utc": "2026-12-17T17:56:31.9545357Z",
+          "responding": true,
+          "cpu_seconds": 244.5
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "reloaded-shared-health.json",
+      "stage": "baseline shared project reopened",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:49:14.7933316Z",
+          "responding": true,
+          "cpu_seconds": 132.21875
+        },
+        {
+          "utc": "2026-12-17T17:49:15.1200582Z",
+          "responding": true,
+          "cpu_seconds": 132.375
+        },
+        {
+          "utc": "2026-12-17T17:49:15.3813820Z",
+          "responding": true,
+          "cpu_seconds": 132.46875
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "saved-parrot-health.json",
+      "stage": "baseline painted parrot Save As finished",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:53:27.4014794Z",
+          "responding": true,
+          "cpu_seconds": 200.640625
+        },
+        {
+          "utc": "2026-12-17T17:53:27.7133076Z",
+          "responding": true,
+          "cpu_seconds": 200.734375
+        },
+        {
+          "utc": "2026-12-17T17:53:27.9781825Z",
+          "responding": true,
+          "cpu_seconds": 200.8125
+        }
+      ],
+      "sustained_unresponsive": false
+    },
+    {
+      "file": "saved-shared-health.json",
+      "stage": "baseline first shared Save As finished",
+      "process_id": 48772,
+      "executable": "C:\\Users\\cdrac\\code\\snapmaker-orca-gradients\\build-gradient-runtime-gui-save-as\\snapmaker-orca.exe",
+      "executable_sha256": "28b2e46467149dbed8657a35806810bf7c1bae9a21569f4e932ae20455b74cfc",
+      "samples": [
+        {
+          "utc": "2026-12-17T17:38:02.7408908Z",
+          "responding": true,
+          "cpu_seconds": 51.34375
+        },
+        {
+          "utc": "2026-12-17T17:38:03.0667682Z",
+          "responding": true,
+          "cpu_seconds": 51.609375
+        },
+        {
+          "utc": "2026-12-17T17:38:03.3306724Z",
+          "responding": true,
+          "cpu_seconds": 51.765625
+        }
+      ],
+      "sustained_unresponsive": false
+    }
+  ],
+  "original_stall_main_thread": {
+    "thread": 62048,
+    "frames": [
+      "ZwWaitForAlertByThreadId+0x14",
+      "ZwWaitForAlertByThreadId+0x14",
+      "RtlSleepConditionVariableSRW+0x1de",
+      "SleepConditionVariableSRW+0x38",
+      "eglGetProcAddress+0x1ce4ef4",
+      "GetSettingsBlobsAll+0x47e1bc",
+      "GetSettingsBlobsAll+0x6595ac",
+      "wglSwapBuffers+0x1fe",
+      "SwapBuffers+0x57",
+      "wxGLCanvas::SwapBuffers+0x11",
+      "Slic3r::GUI::GLCanvas3D::render+0x147b",
+      "Slic3r::GUI::GLCanvas3D::_refresh_if_shown_on_screen+0x6e",
+      "Slic3r::GUI::GLCanvas3D::on_idle+0x1a0",
+      "wxAppConsoleBase::CallEventHandler+0x66",
+      "wxEvtHandler::ProcessEventIfMatchesId+0x4f",
+      "wxEvtHandler::SearchDynamicEventTable+0x7b",
+      "wxEvtHandler::TryHereOnly+0x2f",
+      "wxEvtHandler::ProcessEvent+0x9b",
+      "wxEvtHandler::SafelyProcessEvent+0xa",
+      "wxWindowBase::SendIdleEvents+0x55",
+      "wxWindowBase::SendIdleEvents+0x80",
+      "wxWindowBase::SendIdleEvents+0x80",
+      "wxWindowBase::SendIdleEvents+0x80",
+      "wxWindowBase::SendIdleEvents+0x80",
+      "wxWindowBase::SendIdleEvents+0x80",
+      "wxAppBase::ProcessIdle+0x89",
+      "wxEventLoopBase::ProcessIdle+0x19",
+      "wxEventLoopManual::DoRun+0x55",
+      "wxEventLoopBase::Run+0x6a",
+      "wxAppConsoleBase::MainLoop+0x81",
+      "wxEntryReal+0x133",
+      "wxEntry+0x28",
+      "Slic3r::GUI::GUI_Run+0x47b",
+      "Slic3r::CLI::run+0x10a1",
+      "Snapmaker_Orca_main+0x3ec",
+      "wWinMain+0xcec",
+      "__scrt_common_main_seh+0x106",
+      "BaseThreadInitThunk+0x17",
+      "RtlUserThreadStart+0x2c"
+    ]
+  },
+  "original_stack_capture_sha256": "b1c5b981e8819202cd9294c6d78a04394e7efe0001a06524d800b069df617d30",
+  "inputs_match_previous_acceptance": true,
+  "probe_sha256_lf": "72cb8e2e2cbe4ad2cb9d30f9375a26c4b93fcc10f847452b0e3a632f4f68ad75",
+  "observed_actions": [
+    "shared source open",
+    "shared Save As",
+    "shared saved file GUI reopen",
+    "Ctrl+S input",
+    "maximize window",
+    "Ctrl+S input",
+    "Preview and completed slice",
+    "Ctrl+S input",
+    "Prepare",
+    "parrot source open",
+    "parrot Save As",
+    "empty canvas drag",
+    "zoom out",
+    "minimize",
+    "restore",
+    "parrot saved file GUI reopen",
+    "debugger pause/detach controls twice"
+  ],
+  "cleanup": "debugger detached; owned GUI exited normally after transient preset discard"
+}

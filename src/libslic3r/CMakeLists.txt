@@ -293,6 +293,9 @@ set(lisbslic3r_sources
     MinimumSpanningTree.cpp
     MinimumSpanningTree.hpp
     MixedFilament.cpp
+    NativeGradient.cpp
+    NativeGradient.hpp
+    GradientCurve.hpp
     MixedFilament.hpp
     filament_mixer.cpp
     filament_mixer.h

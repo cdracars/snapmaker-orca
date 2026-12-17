@@ -1,4 +1,6 @@
 
+> Experimental Native Gradients fork. See [scope, format and build status](doc/developer-reference/NativeGradients.md).
+
 <h1> <p "font-size:200px;"> Snapmaker Orca</p> </h1>
 
 [![Build all](https://github.com/Snapmaker/OrcaSlicer/actions/workflows/build_all.yml/badge.svg?branch=main)](https://github.com/Snapmaker/OrcaSlicer/actions/workflows/build_all.yml)

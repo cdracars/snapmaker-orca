@@ -6,6 +6,9 @@
 #include "libslic3r/LocalesUtils.hpp"
 
 #include <algorithm>
+#include <boost/filesystem.hpp>
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 #include <cereal/types/polymorphic.hpp>
 #include <cereal/types/string.hpp> 
@@ -285,4 +288,39 @@ TEST_CASE("DynamicPrintConfig keeps ordinary filament types unchanged", "[Config
     std::string display_type;
     CHECK(config.get_filament_type(display_type, 0) == "PLA");
     CHECK(display_type == "PLA");
+}
+
+TEST_CASE("Full print defaults serialize to project JSON without caller repairs", "[Config][ProjectJson]")
+{
+    struct TemporaryJson
+    {
+        boost::filesystem::path path = boost::filesystem::temp_directory_path() /
+                                       boost::filesystem::unique_path("project-json-%%%%-%%%%.json");
+        ~TemporaryJson()
+        {
+            boost::system::error_code error;
+            boost::filesystem::remove(path, error);
+        }
+    } temporary;
+    const auto config = DynamicPrintConfig::full_print_config();
+    for (const auto& key : config.keys()) {
+        INFO("serializing default option " << key);
+        DynamicPrintConfig single;
+        single.set_key_value(key, config.option(key)->clone());
+        REQUIRE_NOTHROW(single.save_to_json(temporary.path.string(), "project_settings", "project", "2.5.0.0"));
+        std::ifstream stream(temporary.path.string());
+        const auto    saved = nlohmann::json::parse(stream);
+        REQUIRE(saved.contains(key));
+        if (config.option(key)->is_scalar())
+            REQUIRE(saved.at(key).is_string());
+        else
+            REQUIRE(saved.at(key).is_array());
+    }
+    REQUIRE_NOTHROW(config.save_to_json(temporary.path.string(), "project_settings", "project", "2.5.0.0"));
+    std::ifstream stream(temporary.path.string());
+    const auto    saved = nlohmann::json::parse(stream);
+    for (const auto& key : config.keys()) {
+        INFO("complete project option " << key);
+        REQUIRE(saved.contains(key));
+    }
 }

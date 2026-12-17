@@ -881,12 +881,16 @@ public:
     void                set_mesh(std::unique_ptr<const TriangleMesh> &&mesh) { m_mesh = std::move(mesh); }
 	void				reset_mesh() { m_mesh = std::make_shared<const TriangleMesh>(); }
     const std::shared_ptr<const TriangleMesh>& get_mesh_shared_ptr() const { return m_mesh; }
-    // Configuration parameters specific to an object model geometry or a modifier volume, 
+    // Configuration parameters specific to an object model geometry or a modifier volume,
     // overriding the global Slic3r settings and the ModelObject settings.
-    ModelConfigObject	config;
+    ModelConfigObject config;
+
+    // Print-only aliases for independent gradient domains. Never serialized
+    // into the editable project; modifiers resolve these through their part.
+    std::map<int, int> native_gradient_filaments;
 
     // List of mesh facets to be supported/unsupported.
-    FacetsAnnotation    supported_facets;
+    FacetsAnnotation supported_facets;
 
     // List of seam enforcers/blockers.
     FacetsAnnotation    seam_facets;
@@ -1129,15 +1133,27 @@ private:
 	}
 
     // Copying an existing volume, therefore this volume will get a copy of the ID assigned.
-    ModelVolume(ModelObject *object, const ModelVolume &other) :
-        ObjectBase(other),
-        name(other.name), source(other.source), m_mesh(other.m_mesh), m_convex_hull(other.m_convex_hull),
-        config(other.config), m_type(other.m_type), object(object), m_transformation(other.m_transformation),
-        supported_facets(other.supported_facets), seam_facets(other.seam_facets), mmu_segmentation_facets(other.mmu_segmentation_facets),
-        fuzzy_skin_facets(other.fuzzy_skin_facets), cut_info(other.cut_info), text_configuration(other.text_configuration),
-        emboss_shape(other.emboss_shape), m_merged_group_id(other.m_merged_group_id)
+    ModelVolume(ModelObject* object, const ModelVolume& other)
+        : ObjectBase(other)
+        , name(other.name)
+        , source(other.source)
+        , m_mesh(other.m_mesh)
+        , m_convex_hull(other.m_convex_hull)
+        , config(other.config)
+        , native_gradient_filaments(other.native_gradient_filaments)
+        , m_type(other.m_type)
+        , object(object)
+        , m_transformation(other.m_transformation)
+        , supported_facets(other.supported_facets)
+        , seam_facets(other.seam_facets)
+        , mmu_segmentation_facets(other.mmu_segmentation_facets)
+        , fuzzy_skin_facets(other.fuzzy_skin_facets)
+        , cut_info(other.cut_info)
+        , text_configuration(other.text_configuration)
+        , emboss_shape(other.emboss_shape)
+        , m_merged_group_id(other.m_merged_group_id)
     {
-		assert(this->id().valid()); 
+		assert(this->id().valid());
         assert(this->config.id().valid()); 
         assert(this->supported_facets.id().valid());
         assert(this->seam_facets.id().valid());
@@ -1156,12 +1172,21 @@ private:
         this->set_material_id(other.material_id());
     }
     // Providing a new mesh, therefore this volume will get a new unique ID assigned.
-    ModelVolume(ModelObject *object, const ModelVolume &other, TriangleMesh &&mesh) :
-        name(other.name), source(other.source), config(other.config), object(object), m_mesh(new TriangleMesh(std::move(mesh))), m_type(other.m_type), m_transformation(other.m_transformation),
-        cut_info(other.cut_info), text_configuration(other.text_configuration), emboss_shape(other.emboss_shape),
-        m_merged_group_id(other.m_merged_group_id)
+    ModelVolume(ModelObject* object, const ModelVolume& other, TriangleMesh&& mesh)
+        : name(other.name)
+        , source(other.source)
+        , config(other.config)
+        , native_gradient_filaments(other.native_gradient_filaments)
+        , object(object)
+        , m_mesh(new TriangleMesh(std::move(mesh)))
+        , m_type(other.m_type)
+        , m_transformation(other.m_transformation)
+        , cut_info(other.cut_info)
+        , text_configuration(other.text_configuration)
+        , emboss_shape(other.emboss_shape)
+        , m_merged_group_id(other.m_merged_group_id)
     {
-		assert(this->id().valid()); 
+        assert(this->id().valid());
         assert(this->config.id().valid()); 
         assert(this->supported_facets.id().valid());
         assert(this->seam_facets.id().valid());
@@ -1671,6 +1696,9 @@ public:
 
     ModelMaterial* add_material(t_model_material_id material_id);
     ModelMaterial* add_material(t_model_material_id material_id, const ModelMaterial &other);
+    // Copy the complete table without replacing existing records. Use the
+    // returned IDs to bind separately cloned objects to their imported materials.
+    std::map<t_model_material_id, t_model_material_id> copy_materials(const Model& source);
     ModelMaterial* get_material(t_model_material_id material_id) {
         ModelMaterialMap::iterator i = this->materials.find(material_id);
         return (i == this->materials.end()) ? nullptr : i->second;

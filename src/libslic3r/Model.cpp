@@ -789,6 +789,26 @@ ModelMaterial* Model::add_material(t_model_material_id material_id, const ModelM
     return material;
 }
 
+std::map<t_model_material_id, t_model_material_id> Model::copy_materials(const Model& source)
+{
+    std::map<t_model_material_id, t_model_material_id> ids;
+    for (const auto& entry : source.materials) {
+        auto id = entry.first;
+        if (&source != this) {
+            if (this->materials.count(id) != 0)
+                for (size_t suffix = 1;; ++suffix) {
+                    id = entry.first + "_import_" + std::to_string(suffix);
+                    if (this->materials.count(id) == 0 && source.materials.count(id) == 0)
+                        break;
+                }
+            auto* material = this->add_material(id, *entry.second);
+            material->assign_new_unique_ids_recursive();
+        }
+        ids.emplace(entry.first, std::move(id));
+    }
+    return ids;
+}
+
 // makes sure all objects have at least one instance
 bool Model::add_default_instances()
 {

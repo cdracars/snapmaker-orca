@@ -604,6 +604,17 @@ bool bbs_is_valid_object_type(const std::string& type)
 
 namespace Slic3r {
 
+// XML attributes normalize literal whitespace. Character references retain
+// material names and attributes exactly, including line breaks and tabs.
+static std::string escape_material_xml(const std::string& value)
+{
+    std::string result = xml_escape(value);
+    boost::algorithm::replace_all(result, "\n", "&#10;");
+    boost::algorithm::replace_all(result, "\r", "&#13;");
+    boost::algorithm::replace_all(result, "\t", "&#9;");
+    return result;
+}
+
 static size_t physical_filament_count_from_project_config(const DynamicPrintConfig &config)
 {
     for (const char* key : {"filament_colour", "filament_settings_id",
@@ -843,6 +854,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 unsigned int last_triangle_id;
                 int subobject_id;
                 MetadataList metadata;
+                std::string                      material_id;
                 RepairedMeshErrors mesh_stats;
                 ModelVolumeType part_type;
                 std::optional<TextConfiguration> text_configuration;
@@ -1085,6 +1097,16 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         //IdToGeometryMap m_orig_geometries; // backup & restore
         CurrentConfig m_curr_config;
         IdToMetadataMap m_objects_metadata;
+        struct MaterialMetadata
+        {
+            std::map<std::string, std::string> attributes;
+            std::map<std::string, std::string> options;
+        };
+        std::map<std::string, MaterialMetadata> m_materials_metadata;
+        std::map<std::string, std::string>      m_material_id_map;
+        std::string                             m_curr_material_id;
+        bool                                    m_in_materials   = false;
+        bool                                    m_materials_seen = false;
         IdToCutObjectInfoMap       m_cut_object_infos;
         IdToLayerHeightsProfileMap m_layer_heights_profiles;
         // True when BBS_LAYER_HEIGHTS_PROFILE_FILE declares format version >= 2, i.e. the entries
@@ -1938,6 +1960,37 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         }
 
         lock.close();
+
+        if (m_load_model) {
+            for (const auto& object : m_objects_metadata)
+                for (const auto& volume : object.second.volumes)
+                    if (!volume.material_id.empty() && m_materials_metadata.count(volume.material_id) == 0) {
+                        add_error("Undefined native material reference: " + volume.material_id);
+                        return false;
+                    }
+            for (const auto& entry : m_materials_metadata) {
+                DynamicPrintConfig material_config;
+                for (const auto& option : entry.second.options) {
+                    if (material_config.def()->get(option.first) == nullptr) {
+                        add_error("Unknown native material option: " + option.first);
+                        return false;
+                    }
+                    try {
+                        material_config.set_deserialize_strict(option.first, option.second);
+                    } catch (const std::exception& error) {
+                        add_error("Invalid native material option " + option.first + ": " + error.what());
+                        return false;
+                    }
+                }
+                std::string id = entry.first;
+                for (size_t suffix = 1; m_model->materials.count(id) != 0; ++suffix)
+                    id = entry.first + "_import_" + std::to_string(suffix);
+                auto* material       = m_model->add_material(id);
+                material->attributes = entry.second.attributes;
+                material->config.assign_config(std::move(material_config));
+                m_material_id_map.emplace(entry.first, id);
+            }
+        }
 
         if (!m_is_bbl_3mf) {
             // if the 3mf was not produced by Snapmaker_Orca and there is more than one instance,
@@ -3327,7 +3380,27 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         bool res = true;
         unsigned int num_attributes = (unsigned int)XML_GetSpecifiedAttributeCount(m_xml_parser);
 
-        if (::strcmp(CONFIG_TAG, name) == 0)
+        if (::strcmp("materials", name) == 0) {
+            if (m_materials_seen || m_curr_config.object_id != -1 ||
+                bbs_get_attribute_value_string(attributes, num_attributes, "version") != "1") {
+                add_error("Invalid or unsupported native material table");
+                res = false;
+            } else {
+                m_materials_seen = true;
+                m_in_materials   = true;
+            }
+        } else if (::strcmp("material", name) == 0) {
+            const std::string id = bbs_get_attribute_value_string(attributes, num_attributes, ID_ATTR);
+            if (!m_in_materials || !m_curr_material_id.empty() || id.empty() ||
+                !m_materials_metadata.emplace(id, MaterialMetadata{}).second) {
+                add_error("Invalid or duplicate native material ID");
+                res = false;
+            } else
+                m_curr_material_id = id;
+        } else if (m_in_materials && ::strcmp(METADATA_TAG, name) != 0) {
+            add_error("Unexpected element in native material table");
+            res = false;
+        } else if (::strcmp(CONFIG_TAG, name) == 0)
             res = _handle_start_config(attributes, num_attributes);
         else if (::strcmp(OBJECT_TAG, name) == 0)
             res = _handle_start_config_object(attributes, num_attributes);
@@ -3369,7 +3442,11 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
         bool res = true;
 
-        if (::strcmp(CONFIG_TAG, name) == 0)
+        if (::strcmp("material", name) == 0)
+            m_curr_material_id.clear();
+        else if (::strcmp("materials", name) == 0)
+            m_in_materials = false;
+        else if (::strcmp(CONFIG_TAG, name) == 0)
             res = _handle_end_config();
         else if (::strcmp(OBJECT_TAG, name) == 0)
             res = _handle_end_config_object();
@@ -4181,6 +4258,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             object->second.volumes.emplace_back(first_triangle_id, last_triangle_id, type);
         else
             object->second.volumes.emplace_back(subbject_id, type);
+        object->second.volumes.back().material_id = bbs_get_attribute_value_string(attributes, num_attributes, "material_id");
         return true;
     }
 
@@ -4226,6 +4304,21 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         //std::string type = bbs_get_attribute_value_string(attributes, num_attributes, TYPE_ATTR);
         std::string key = bbs_get_attribute_value_string(attributes, num_attributes, KEY_ATTR);
         std::string value = bbs_get_attribute_value_string(attributes, num_attributes, VALUE_ATTR);
+
+        if (m_in_materials) {
+            const std::string type = bbs_get_attribute_value_string(attributes, num_attributes, TYPE_ATTR);
+            if (m_curr_material_id.empty() || key.empty() || (type != "attribute" && type != "config")) {
+                add_error("Invalid native material metadata");
+                return false;
+            }
+            auto& material = m_materials_metadata.at(m_curr_material_id);
+            auto& values   = type == "attribute" ? material.attributes : material.options;
+            if (!values.emplace(key, value).second) {
+                add_error("Duplicate native material metadata key: " + key);
+                return false;
+            }
+            return true;
+        }
 
         if ((m_curr_plater == nullptr)&&!m_parsing_slice_info)
         {
@@ -4905,7 +4998,9 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             }
 
             volume->set_type(volume_data->part_type);
-            
+            if (!volume_data->material_id.empty())
+                volume->set_material_id(m_material_id_map.at(volume_data->material_id));
+
             if (auto &es = volume_data->shape_configuration; es.has_value())
                 volume->emboss_shape = std::move(es);            
             if (auto &tc = volume_data->text_configuration; tc.has_value())
@@ -7606,6 +7701,35 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         stream << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
         stream << "<" << CONFIG_TAG << ">\n";
 
+        if (!m_skip_model && !model.materials.empty()) {
+            stream << "  <materials version=\"1\">\n";
+            for (const auto& entry : model.materials) {
+                if (entry.first.empty()) {
+                    add_error("Cannot serialize a native material with an empty ID");
+                    return false;
+                }
+                stream << "    <material id=\"" << escape_material_xml(entry.first) << "\">\n";
+                for (const auto& attribute : entry.second->attributes) {
+                    if (attribute.first.empty()) {
+                        add_error("Empty native material attribute key");
+                        return false;
+                    }
+                    stream << "      <metadata type=\"attribute\" key=\"" << escape_material_xml(attribute.first) << "\" value=\""
+                           << escape_material_xml(attribute.second) << "\"/>\n";
+                }
+                for (const std::string& key : entry.second->config.keys()) {
+                    if (entry.second->config.get().def()->get(key) == nullptr) {
+                        add_error("Unknown native material option: " + key);
+                        return false;
+                    }
+                    stream << "      <metadata type=\"config\" key=\"" << xml_escape(key) << "\" value=\""
+                           << escape_material_xml(entry.second->config.opt_serialize(key)) << "\"/>\n";
+                }
+                stream << "    </material>\n";
+            }
+            stream << "  </materials>\n";
+        }
+
         if (!m_skip_model)
         for (const ObjectToObjectDataMap::value_type& obj_metadata : objects_data) {
             auto object_data = obj_metadata.second;
@@ -7642,6 +7766,13 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                                 volume_id = m_volume_paths.find(volume)->second.second;
                             stream << ID_ATTR << "=\"" << volume_id << "\" ";
 
+                            if (!volume->material_id().empty()) {
+                                if (model.materials.count(volume->material_id()) == 0) {
+                                    add_error("Undefined native material reference: " + volume->material_id());
+                                    return false;
+                                }
+                                stream << "material_id=\"" << escape_material_xml(volume->material_id()) << "\" ";
+                            }
                             stream << SUBTYPE_ATTR << "=\"" << ModelVolume::type_to_string(volume->type()) << "\">\n";
                             //stream << "    <" << PART_TAG << " " << ID_ATTR << "=\"" << it->second << "\" " << SUBTYPE_ATTR << "=\"" << ModelVolume::type_to_string(volume->type()) << "\">\n";
 

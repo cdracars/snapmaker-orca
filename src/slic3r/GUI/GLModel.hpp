@@ -191,6 +191,9 @@ namespace GUI {
         bool HasGpuBuffers() const { return m_render_data.vbo_id != 0 || m_render_data.ibo_id != 0; }
         void render();
         void render(const std::pair<size_t, size_t>& range);
+        // Offscreen rendering supplies its shader without consulting the GUI app.
+        void render(GLShaderProgram* shader);
+        void render(const std::pair<size_t, size_t>& range, GLShaderProgram* shader);
         void render_instanced(unsigned int instances_vbo, unsigned int instances_count);
 
         bool is_initialized() const { return vertices_count() > 0 && indices_count() > 0; }

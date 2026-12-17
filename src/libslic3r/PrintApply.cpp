@@ -1,4 +1,5 @@
 #include "MixedFilament.hpp"
+#include "NativeGradient.hpp"
 #include "Model.hpp"
 #include "Print.hpp"
 
@@ -73,6 +74,9 @@ static inline void model_volume_list_copy_configs(ModelObject &model_object_dst,
         // Copy the ModelVolume data.
         mv_dst.name   = mv_src.name;
 		mv_dst.config.assign_config(mv_src.config);
+        mv_dst.native_gradient_filaments = mv_src.native_gradient_filaments;
+        if (mv_src.material_id().empty())
+            mv_dst.set_material_id({});
         assert(mv_dst.supported_facets.id() == mv_src.supported_facets.id());
         mv_dst.supported_facets.assign(mv_src.supported_facets);
         assert(mv_dst.seam_facets.id() == mv_src.seam_facets.id());
@@ -735,11 +739,38 @@ static bool mm_paint_applies_to_parent_region(const PrintObjectRegions::LayerRan
     return root_model_part != nullptr && root_model_part->is_mm_painted();
 }
 
-PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &default_or_parent_region_config, const DynamicPrintConfig *layer_range_config, const ModelVolume &volume, size_t num_extruders);
+// Paint remapping belongs to the temporary print copy. Recompiling identical
+// source paint creates a new annotation timestamp, but must not reslice a cached
+// object. Alias-map changes are checked separately below.
+static bool native_gradient_paint_unchanged(const ModelObject& before, const ModelObject& after)
+{
+    if (before.volumes.size() != after.volumes.size())
+        return false;
+    bool has_aliases = false;
+    for (size_t i = 0; i < before.volumes.size(); ++i) {
+        const auto& a = *before.volumes[i];
+        const auto& b = *after.volumes[i];
+        has_aliases |= !a.native_gradient_filaments.empty() || !b.native_gradient_filaments.empty();
+        if (!a.mmu_segmentation_facets.equals(b.mmu_segmentation_facets))
+            return false;
+    }
+    return has_aliases;
+}
 
-void print_region_ref_inc(PrintRegion &r) { ++ r.m_ref_cnt; }
-void print_region_ref_reset(PrintRegion &r) { r.m_ref_cnt = 0; }
-int  print_region_ref_cnt(const PrintRegion &r) { return r.m_ref_cnt; }
+static const ModelVolume* native_gradient_parent_part(const PrintObjectRegions::LayerRangeRegions& range, int region_id)
+{
+    while (region_id >= 0) {
+        const auto& region = range.volume_regions[size_t(region_id)];
+        if (region.model_volume->is_model_part())
+            return region.model_volume;
+        region_id = region.parent;
+    }
+    return nullptr;
+}
+
+void print_region_ref_inc(PrintRegion& r) { ++r.m_ref_cnt; }
+void print_region_ref_reset(PrintRegion& r) { r.m_ref_cnt = 0; }
+int  print_region_ref_cnt(const PrintRegion& r) { return r.m_ref_cnt; }
 
 // Verify whether the PrintRegions of a PrintObject are still valid, possibly after updating the region configs.
 // Before region configs are updated, callback_invalidate() is called to possibly stop background processing.
@@ -794,7 +825,10 @@ bool verify_update_print_object_regions(
                             } else if (PrintObjectRegions::BoundingBox parent_bbox = find_modifier_volume_extents(layer_range, parent_region_id); parent_bbox.intersects(*bbox))
                                 // Such parent region does not exist. If it is needed, then we need to reslice.
                                 // Only create new region for a modifier, which actually modifies config of it's parent.
-                                if (PrintRegionConfig config = region_config_from_model_volume(parent_region.region->config(), nullptr, **it_model_volume, num_extruders);
+                                if (PrintRegionConfig config =
+                                        region_config_from_model_volume(parent_region.region->config(), nullptr, **it_model_volume,
+                                                                        num_extruders,
+                                                                        native_gradient_parent_part(layer_range, parent_region_id));
                                     config != parent_region.region->config())
                                     // This modifier newly overrides a region, which it did not before. We need to reslice.
                                     return false;
@@ -802,8 +836,11 @@ bool verify_update_print_object_regions(
                     }
                 }
                 PrintRegionConfig cfg = region.parent == -1 ?
-                    region_config_from_model_volume(default_region_config, layer_range.config, **it_model_volume, num_extruders) :
-                    region_config_from_model_volume(layer_range.volume_regions[region.parent].region->config(), nullptr, **it_model_volume, num_extruders);
+                                            region_config_from_model_volume(default_region_config, layer_range.config, **it_model_volume,
+                                                                            num_extruders) :
+                                            region_config_from_model_volume(layer_range.volume_regions[region.parent].region->config(),
+                                                                            nullptr, **it_model_volume, num_extruders,
+                                                                            native_gradient_parent_part(layer_range, region.parent));
                 if (cfg != region.region->config()) {
                     // Region configuration changed.
                     if (print_region_ref_cnt(*region.region) == 0) {
@@ -1048,7 +1085,8 @@ static PrintObjectRegions* generate_print_object_regions(
                             if (parent_volume.is_model_part() || parent_volume.is_modifier())
                                 if (PrintObjectRegions::BoundingBox parent_bbox = find_modifier_volume_extents(layer_range, parent_region_id); parent_bbox.intersects(*bbox)) {
                                     // Only create new region for a modifier, which actually modifies config of it's parent.
-                                    if (PrintRegionConfig config = region_config_from_model_volume(parent_region.region->config(), nullptr, volume, num_extruders);
+                                    if (PrintRegionConfig config = region_config_from_model_volume(parent_region.region->config(), nullptr, volume, num_extruders,
+                                                                                                  native_gradient_parent_part(layer_range, parent_region_id));
                                         config != parent_region.region->config()) {
                                         added = true;
                                         layer_range.volume_regions.push_back({ &volume, parent_region_id, get_create_region(std::move(config)), bbox });
@@ -1056,9 +1094,10 @@ static PrintObjectRegions* generate_print_object_regions(
                                         parent_model_part_id = parent_region_id;
                                 }
                         }
-                        if (! added && parent_model_part_id >= 0)
+                        if (!added && parent_model_part_id >= 0)
                             // This modifier does not override any printable volume's configuration, however it may in the future.
-                            // Store it so that verify_update_print_object_regions() will handle this modifier correctly if its configuration changes.
+                            // Store it so that verify_update_print_object_regions() will handle this modifier correctly if its
+                            // configuration changes.
                             layer_range.volume_regions.push_back({ &volume, parent_model_part_id, layer_range.volume_regions[parent_model_part_id].region, bbox });
                     }
                 }
@@ -1230,6 +1269,13 @@ static bool same_layer_pointillism_enabled(const MixedFilamentManager &mixed_mgr
 
 Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_config)
 {
+    if (const auto* definitions = new_full_config.option<ConfigOptionString>("mixed_filament_definitions");
+        definitions != nullptr && definitions->value.find(",rp1") != std::string::npos) {
+        Model print_model;
+        print_model.assign_copy(model);
+        if (prepare_native_gradient_parts(print_model, new_full_config))
+            return this->apply(print_model, std::move(new_full_config));
+    }
 #ifdef _DEBUG
     check_model_ids_validity(model);
 #endif /* _DEBUG */
@@ -1586,18 +1632,25 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
         assert(model_object_status.status == ModelObjectStatus::Old || model_object_status.status == ModelObjectStatus::Moved);
         // Check whether a model part volume was added or removed, their transformations or order changed.
         // Only volume IDs, volume types, transformation matrices and their order are checked, configuration and other parameters are NOT checked.
-        bool solid_or_modifier_differ   = model_volume_list_changed(model_object, model_object_new, solid_or_modifier_types) ||
-                                          model_mmu_segmentation_data_changed(model_object, model_object_new) ||
-                                          (model_object_new.is_mm_painted() && num_extruders_changed) ||
-                                          model_fuzzy_skin_data_changed(model_object, model_object_new);
-        bool supports_differ            = model_volume_list_changed(model_object, model_object_new, ModelVolumeType::SUPPORT_BLOCKER) ||
-                                          model_volume_list_changed(model_object, model_object_new, ModelVolumeType::SUPPORT_ENFORCER);
-        bool layer_height_ranges_differ = ! layer_height_ranges_equal(model_object.layer_config_ranges, model_object_new.layer_config_ranges, model_object_new.layer_height_profile.empty());
+        bool solid_or_modifier_differ = model_volume_list_changed(model_object, model_object_new, solid_or_modifier_types) ||
+                                        !std::equal(model_object.volumes.begin(), model_object.volumes.end(),
+                                                    model_object_new.volumes.begin(), model_object_new.volumes.end(),
+                                                    [](const ModelVolume* a, const ModelVolume* b) {
+                                                        return a->native_gradient_filaments == b->native_gradient_filaments;
+                                                    }) ||
+                                        (model_mmu_segmentation_data_changed(model_object, model_object_new) &&
+                                         !native_gradient_paint_unchanged(model_object, model_object_new)) ||
+                                        (model_object_new.is_mm_painted() && num_extruders_changed) ||
+                                        model_fuzzy_skin_data_changed(model_object, model_object_new);
+        bool supports_differ = model_volume_list_changed(model_object, model_object_new, ModelVolumeType::SUPPORT_BLOCKER) ||
+                               model_volume_list_changed(model_object, model_object_new, ModelVolumeType::SUPPORT_ENFORCER);
+        bool layer_height_ranges_differ = !layer_height_ranges_equal(model_object.layer_config_ranges, model_object_new.layer_config_ranges,
+                                                                     model_object_new.layer_height_profile.empty());
         bool model_origin_translation_differ = model_object.origin_translation != model_object_new.origin_translation;
-        bool brim_points_differ = model_brim_points_data_changed(model_object, model_object_new);
-        auto print_objects_range        = print_object_status_db.get_range(model_object);
+        bool brim_points_differ              = model_brim_points_data_changed(model_object, model_object_new);
+        auto print_objects_range             = print_object_status_db.get_range(model_object);
         // The list actually can be empty if all instances are out of the print bed.
-        //assert(print_objects_range.begin() != print_objects_range.end());
+        // assert(print_objects_range.begin() != print_objects_range.end());
         // All PrintObjects in print_objects_range shall point to the same prints_objects_regions
         if (print_objects_range.begin() != print_objects_range.end()) {
             model_object_status.print_object_regions = print_objects_range.begin()->print_object->m_shared_regions;
