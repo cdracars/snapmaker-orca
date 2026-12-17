@@ -86,8 +86,9 @@ vectors now receive their definition's name table, and offscreen thumbnail
 rendering uses an explicit shader without GUI preferences. Standard build items
 also receive plate membership when input plate metadata is absent. The full
 configuration now saves and reloads in the native integration test. See
-[CLI project export](CliProjectExport.md) for actual-file acceptance and the
-remaining GUI Save As boundary.
+[CLI project export](CliProjectExport.md) for its actual-file acceptance.
+[GUI project save](GuiProjectSave.md) covers the later native-dialog checks and
+the material-table import repair.
 
 The mix dialog offers linear and smooth curves, retains imported custom curves,
 and exposes per-part restart. Its preview samples the selected curve. Custom
@@ -97,8 +98,9 @@ anchor editing remains available in the originating project editor.
 
 The native dialog was checked with an imported custom-curve project. Applying
 per-part restart and reopening the editor retained the curve and checkbox.
-The Windows Save As automation timed out, so this GUI check does not establish
-saved-file persistence. Serialization has separate automated coverage.
+The earlier Windows Save As automation timed out and did not establish
+saved-file persistence. The later [GUI save/reload acceptance](GuiProjectSave.md)
+checks saved archives and downstream slicing separately.
 
 ## Build and checks
 

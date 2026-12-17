@@ -193,6 +193,47 @@ TEST_CASE("Native part gradients retain material override precedence on a print 
     REQUIRE(material->config.opt_int("extruder") == 5);
 }
 
+TEST_CASE("GUI object imports retain shared and unused material records", "[gradient][native][material-import]")
+{
+    NoAutoRecipes no_auto;
+    Model         source;
+    auto*         shared = source.add_material("shared");
+    shared->config.set_key_value("extruder", new ConfigOptionInt(5));
+    shared->attributes["name"] = "Shared & \"gradient\"";
+    source.add_material("unused")->config.set_key_value("wall_loops", new ConfigOptionInt(7));
+    source.add_material("shared_import_1");
+    for (int i = 0; i < 2; ++i) {
+        auto* part = source.add_object()->add_volume(TriangleMesh(make_cube(10., 10., 10.)));
+        part->set_material_id("shared");
+    }
+    Model destination;
+    destination.add_material("shared")->config.set_key_value("extruder", new ConfigOptionInt(2));
+    const auto ids = destination.copy_materials(source);
+    REQUIRE(ids.at("shared") == "shared_import_2");
+    REQUIRE(destination.get_material("shared")->config.opt_int("extruder") == 2);
+    REQUIRE(destination.get_material("unused")->config.opt_int("wall_loops") == 7);
+    for (const auto* object : source.objects) {
+        auto* imported = destination.add_object(*object);
+        for (auto* volume : imported->volumes)
+            volume->set_material_id(ids.at(volume->material_id()));
+    }
+    REQUIRE(destination.objects[0]->volumes[0]->material() == destination.objects[1]->volumes[0]->material());
+    REQUIRE(destination.objects[0]->volumes[0]->material()->attributes == shared->attributes);
+    REQUIRE(source.objects[0]->volumes[0]->material_id() == "shared");
+    auto config = part_config();
+    REQUIRE_NOTHROW(prepare_native_gradient_parts(destination, config));
+    REQUIRE(source.get_material("shared")->config.opt_int("extruder") == 5);
+    Model      fresh;
+    const auto original_ids = fresh.copy_materials(source);
+    REQUIRE(original_ids.at("shared") == "shared");
+    REQUIRE(fresh.materials.size() == source.materials.size());
+    REQUIRE(fresh.get_material("shared")->id() != shared->id());
+    fresh.get_material("shared")->config.set_key_value("extruder", new ConfigOptionInt(1));
+    REQUIRE(shared->config.opt_int("extruder") == 5);
+    REQUIRE(fresh.copy_materials(fresh).at("shared") == "shared");
+    REQUIRE(fresh.materials.size() == source.materials.size());
+}
+
 TEST_CASE("Native part gradients enforce the existing virtual filament limit", "[gradient][native]")
 {
     NoAutoRecipes no_auto;

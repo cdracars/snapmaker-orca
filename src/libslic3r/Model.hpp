@@ -1696,6 +1696,9 @@ public:
 
     ModelMaterial* add_material(t_model_material_id material_id);
     ModelMaterial* add_material(t_model_material_id material_id, const ModelMaterial &other);
+    // Copy the complete table without replacing existing records. Use the
+    // returned IDs to bind separately cloned objects to their imported materials.
+    std::map<t_model_material_id, t_model_material_id> copy_materials(const Model& source);
     ModelMaterial* get_material(t_model_material_id material_id) {
         ModelMaterialMap::iterator i = this->materials.find(material_id);
         return (i == this->materials.end()) ? nullptr : i->second;

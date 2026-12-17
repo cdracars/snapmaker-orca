@@ -12750,8 +12750,16 @@ std::vector<size_t> Plater::priv::load_model_objects(const ModelObjectPtrs& mode
 #ifdef AUTOPLACEMENT_ON_LOAD
     ModelInstancePtrs new_instances;
 #endif /* AUTOPLACEMENT_ON_LOAD */
-    for (ModelObject *model_object : model_objects) {
-        auto *object = model.add_object(*model_object);
+    std::map<const Model*, std::map<t_model_material_id, t_model_material_id>> imported_materials;
+    for (ModelObject* model_object : model_objects) {
+        const Model* source       = model_object->get_model();
+        auto         material_ids = imported_materials.find(source);
+        if (material_ids == imported_materials.end())
+            material_ids = imported_materials.emplace(source, model.copy_materials(*source)).first;
+        auto* object = model.add_object(*model_object);
+        for (auto* volume : object->volumes)
+            if (!volume->material_id().empty())
+                volume->set_material_id(material_ids->second.at(volume->material_id()));
         object->sort_volumes(true);
         std::string object_name = object->name.empty() ? fs::path(object->input_file).filename().string() : object->name;
         obj_idxs.push_back(obj_count++);
@@ -13278,6 +13286,7 @@ void Plater::priv::reset(bool apply_presets_change)
     // Stop and reset the Print content.
     this->background_process.reset();
     model.clear_objects();
+    model.clear_materials();
     assemble_view->get_canvas3d()->reset_explosion_ratio();
     update();
 
