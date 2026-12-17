@@ -2,17 +2,49 @@
 #include "MixedFilament.hpp"
 #include "Model.hpp"
 #include "PrintConfig.hpp"
+#include "Print.hpp"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <stdexcept>
 
 namespace Slic3r {
 
-// Shared with PrintApply.cpp. Resolve the same object/part/material precedence
-// that the slicer uses instead of interpreting only the default extruder.
-PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig&, const DynamicPrintConfig*, const ModelVolume&, size_t);
+namespace {
+constexpr std::array<const char*, 3> filament_features{"wall_filament", "sparse_infill_filament", "solid_infill_filament"};
+
+void flatten_material_overrides(ModelVolume& volume)
+{
+    if (volume.material_id().empty())
+        return;
+    const auto&        material = volume.material()->config.get();
+    DynamicPrintConfig merged(volume.config.get());
+    PrintRegionConfig  allowed;
+    // A material extruder overrides all earlier feature selectors. A zero
+    // feature selector inherits the previous value rather than erasing it.
+    if (const auto* extruder = material.option("extruder"); extruder != nullptr && extruder->getInt() != 0) {
+        merged.set_key_value("extruder", extruder->clone());
+        for (const char* key : filament_features)
+            merged.erase(key);
+    }
+    for (auto it = material.cbegin(); it != material.cend(); ++it) {
+        if (allowed.option(it->first, false) == nullptr)
+            continue;
+        if (std::find(filament_features.begin(), filament_features.end(), it->first) != filament_features.end() && it->second->getInt() <= 0)
+            continue;
+        merged.set_key_value(it->first, it->second->clone());
+    }
+    volume.config.assign_config(std::move(merged));
+    volume.set_material_id({});
+}
+
+bool overlaps(const BoundingBoxf3& a, const BoundingBoxf3& b)
+{
+    return (a.max.array() >= b.min.array()).all() && (b.max.array() >= a.min.array()).all();
+}
+} // namespace
 
 bool prepare_native_gradient_parts(Model& model, DynamicPrintConfig& config)
 {
@@ -37,6 +69,27 @@ bool prepare_native_gradient_parts(Model& model, DynamicPrintConfig& config)
     if (active_parts && (!config.opt_bool("dithering_local_z_whole_objects") || !config.opt_bool("dithering_local_z_infill")))
         throw std::invalid_argument("Native per-part gradients require Full domain and infill subdivision");
 
+    if (active_parts) {
+        // Adding aliases must not make an originally invalid source selector
+        // accidentally refer to a newly allocated internal recipe.
+        const auto clamp_source = [original_filaments](auto& local) {
+            for (const char* key : {"extruder", "wall_filament", "sparse_infill_filament", "solid_infill_filament", "support_filament",
+                                    "support_interface_filament"})
+                if (local.has(key) && local.opt_int(key) > int(original_filaments))
+                    local.set_key_value(key, new ConfigOptionInt(1));
+        };
+        clamp_source(config);
+        for (auto* object : model.objects) {
+            clamp_source(object->config);
+            for (auto& range : object->layer_config_ranges)
+                clamp_source(range.second);
+            for (auto* volume : object->volumes) {
+                flatten_material_overrides(*volume);
+                clamp_source(volume->config);
+            }
+        }
+    }
+
     PrintRegionConfig default_region;
     default_region.apply(config, true);
     for (auto* object : model.objects) {
@@ -44,29 +97,34 @@ bool prepare_native_gradient_parts(Model& model, DynamicPrintConfig& config)
             if (!volume->is_model_part())
                 continue;
             const PrintRegionConfig effective = region_config_from_model_volume(default_region, nullptr, *volume, original_filaments);
-            const std::vector<std::pair<const char*, int>> features{{"wall_filament", effective.wall_filament.value},
-                                                                    {"sparse_infill_filament", effective.sparse_infill_filament.value},
-                                                                    {"solid_infill_filament", effective.solid_infill_filament.value}};
-            std::map<int, size_t>                          source_rows;
-            for (const auto& feature : features) {
-                const int index = manager.mixed_index_from_filament_id(feature.second, colours->values.size());
-                if (index >= 0 && size_t(index) < original_rows && rows[index].enabled && !rows[index].deleted &&
-                    rows[index].gradient_enabled && rows[index].gradient_per_part)
-                    source_rows.emplace(feature.second, size_t(index));
+            std::vector<PrintRegionConfig> contexts{effective};
+            for (const auto& range : object->layer_config_ranges)
+                contexts.emplace_back(region_config_from_model_volume(default_region, &range.second.get(), *volume, original_filaments));
+            std::map<int, size_t> source_rows;
+            bool                  fuzzy   = false;
+            const auto            collect = [&](const PrintRegionConfig& region) {
+                fuzzy |= region.fuzzy_skin.value != FuzzySkinType::None;
+                for (const int filament :
+                     {region.wall_filament.value, region.sparse_infill_filament.value, region.solid_infill_filament.value}) {
+                    const int index = manager.mixed_index_from_filament_id(filament, colours->values.size());
+                    if (index >= 0 && size_t(index) < original_rows && rows[index].enabled && !rows[index].deleted &&
+                        rows[index].gradient_enabled && rows[index].gradient_per_part)
+                        source_rows.emplace(filament, size_t(index));
+                }
+            };
+            const auto bounds = volume->mesh().transformed_bounding_box(volume->get_matrix());
+            for (const auto& context : contexts) {
+                collect(context);
+                for (const auto* modifier : object->volumes)
+                    if (modifier->is_modifier() && overlaps(bounds, modifier->mesh().transformed_bounding_box(modifier->get_matrix())))
+                        collect(region_config_from_model_volume(context, nullptr, *modifier, original_filaments));
             }
             if (source_rows.empty())
                 continue;
             // Match native Orca's object-domain fallback for painted and fuzzy
             // volumes. Paint keeps its original virtual recipe identity.
-            if (!volume->mmu_segmentation_facets.empty() || effective.fuzzy_skin.value != FuzzySkinType::None)
+            if (!volume->mmu_segmentation_facets.empty() || fuzzy)
                 continue;
-            for (const auto* other : object->volumes)
-                if (other->is_modifier())
-                    throw std::invalid_argument("Native per-part gradients with parameter modifiers are not yet supported");
-            if (!object->layer_config_ranges.empty())
-                throw std::invalid_argument("Native per-part gradients with height modifiers are not yet supported");
-            if (!volume->material_id().empty() && !volume->material()->config.empty())
-                throw std::invalid_argument("Native per-part gradients with material overrides are not yet supported");
             std::map<int, int> remap;
             for (const auto& source : source_rows) {
                 if (manager.total_filaments(colours->values.size()) >= MAXIMUM_FILAMENT_NUMBER)
@@ -84,12 +142,14 @@ bool prepare_native_gradient_parts(Model& model, DynamicPrintConfig& config)
             const auto default_id = remap.find(volume->extruder_id());
             if (default_id != remap.end())
                 volume->config.set_key_value("extruder", new ConfigOptionInt(default_id->second));
-            for (const auto& feature : features) {
-                const auto mapped = remap.find(feature.second);
+            for (const char* feature : filament_features) {
+                const int  source = effective.option(feature)->getInt();
+                const auto mapped = remap.find(source);
                 // Freeze all three effective assignments. Changing the default
                 // must not overwrite an unrelated physical-feature override.
-                volume->config.set_key_value(feature.first, new ConfigOptionInt(mapped == remap.end() ? feature.second : mapped->second));
+                volume->config.set_key_value(feature, new ConfigOptionInt(mapped == remap.end() ? source : mapped->second));
             }
+            volume->native_gradient_filaments = std::move(remap);
         }
     }
     for (auto& row : rows)

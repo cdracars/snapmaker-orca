@@ -35,6 +35,10 @@ class Layer;
 class ModelObject;
 class Print;
 class PrintObject;
+// Apply native object/part/material/range precedence, then resolve any
+// print-only gradient aliases against the originating printable part.
+PrintRegionConfig region_config_from_model_volume(
+    const PrintRegionConfig&, const DynamicPrintConfig*, const ModelVolume&, size_t, const ModelVolume* native_gradient_part = nullptr);
 class SupportLayer;
 // BBS
 class TreeSupportData;

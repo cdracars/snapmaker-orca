@@ -47,8 +47,19 @@ each eligible part. It uses the slicer's effective region settings, including
 wall and infill selectors. Unrelated physical-feature assignments survive. The Local-Z planner then measures its domain separately.
 The editable model's geometry, IDs and recipe assignments are unchanged.
 Painted and fuzzy volumes retain the object-domain fallback. Parameter modifiers,
-height modifiers and material overrides combined with per-part gradients
-currently fail explicitly.
+height ranges and material overrides resolve against the originating part's
+print-only recipe aliases. Nested modifiers inherit that part context. A physical
+filament override can replace the gradient in a band without restarting or
+truncating its full part domain. Shared modifiers get a separate alias for each
+part they overlap. Material region settings are folded into the print copy with
+native precedence; editable material assignments remain unchanged.
+
+The material integration test imports an actual three-part 3MF and supplies a
+`ModelMaterial` override through the native API. The 3MF importer does not
+populate `ModelMaterial.config`, so this does not establish material-override
+serialization. Actual parameter-modifier and height-range cases are serialized
+3MF projects. Their [YAB acceptance guide](https://github.com/cdracars/yab3u1/blob/feat/snapmaker-native-gradients/docs/snapmaker-gradient-modifiers.md)
+records independent toolpath checks and the before/after controls.
 The internal filament count cannot exceed the existing engine limit.
 
 The mix dialog offers linear and smooth curves, retains imported custom curves,
@@ -82,11 +93,19 @@ cmake --build build-gradient-unit --config Release
 ctest --test-dir build-gradient-unit -C Release --output-on-failure
 ```
 
-The standalone target passed 13,134 assertions in three cases. In the full
-build, all ten new native cases passed 13,178 assertions. The combined native,
-legacy serialization, gradient and resolution selection passed 22,129
-assertions in 46 cases. Each run used `--order rand --warn NoAssertions
---rng-seed 0xBEEF`.
+The standalone target passed 13,134 assertions in three cases. After adding
+modifier coverage, all 17 native cases passed 13,223 assertions. These include
+a material API slice using the committed three-part 3MF. Each native run used
+`--order rand --warn NoAssertions --rng-seed 0xBEEF`. The combined native,
+legacy serialization, gradient and resolution selection passed 22,174
+assertions in 53 cases after the modifier changes.
+
+Twelve actual modifier projects pass independent G-code checks for physical
+filament overrides, per-part domains, introduced gradients, nested modifiers
+and density effects. Five production-session downloads also slice and retain
+those measured effects. All 18 earlier gradient projects pass their behavior
+checks on the same staged engine. The YAB acceptance guide records the source,
+engine and G-code hashes.
 
 Generated curves and sample positions exercise interpolation and bounds;
 malformed inputs exercise the parser. Model integration tests cover

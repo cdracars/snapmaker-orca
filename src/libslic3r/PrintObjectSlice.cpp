@@ -3246,11 +3246,31 @@ static void build_local_z_plan(PrintObject &print_object, const std::vector<std:
         layers = fill_continuous_layer_range(layers);
     }
 
+    // A modifier can replace a part's recipe at its bottom, top, or middle.
+    // Keep aliases on the complete printable part domain instead of restarting
+    // the curve at the first layer where that recipe happens to remain active.
+    for (const ModelVolume* volume : print_object.model_object()->volumes) {
+        if (volume->native_gradient_filaments.empty())
+            continue;
+        const auto       bounds = volume->mesh().transformed_bounding_box(print_object.trafo_centered() * volume->get_matrix());
+        std::vector<int> layers;
+        for (size_t layer_id = 0; layer_id < print_object.layer_count(); ++layer_id) {
+            const double z = print_object.get_layer(int(layer_id))->slice_z;
+            if (z >= bounds.min.z() - EPSILON && z <= bounds.max.z() + EPSILON)
+                layers.push_back(int(layer_id));
+        }
+        for (const auto& alias : volume->native_gradient_filaments) {
+            const int row_idx = mixed_mgr.mixed_index_from_filament_id(alias.second, num_physical);
+            if (row_idx >= 0 && size_t(row_idx) < per_row_gradient_layers.size())
+                per_row_gradient_layers[size_t(row_idx)] = layers;
+        }
+    }
+
     auto effective_gradient_heights_for_row = [&](size_t row_idx, size_t layer_id, double base_height, double& h_a_out,
                                                   double& h_b_out) -> bool {
         if (row_idx >= mixed_rows.size() || base_height <= EPSILON)
             return false;
-        const MixedFilament &mf = mixed_rows[row_idx];
+        const MixedFilament& mf = mixed_rows[row_idx];
         if (!mf.gradient_enabled || mf.component_a == mf.component_b)
             return false;
         const auto &layers = per_row_gradient_layers[row_idx];

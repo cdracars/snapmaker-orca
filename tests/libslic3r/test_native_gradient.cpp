@@ -4,6 +4,9 @@
 #include "libslic3r/NativeGradient.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/PrintConfig.hpp"
+#include "libslic3r/Print.hpp"
+#include "libslic3r/Format/bbs_3mf.hpp"
+#include "libslic3r/PresetBundle.hpp"
 
 using namespace Slic3r;
 using Catch::Matchers::WithinAbs;
@@ -17,6 +20,16 @@ struct NoAutoRecipes
 };
 const std::vector<std::string> colours{"#00FFFF", "#FF00FF", "#FFFF00", "#FFFFFF"};
 const std::string              row = "1,2,1,1,50,0,g,w,m0,z2,xa0,xb0,d0,o0,u1,cm3,r1/0.8/0.2";
+
+DynamicPrintConfig part_config()
+{
+    DynamicPrintConfig config;
+    config.set_key_value("dithering_local_z_whole_objects", new ConfigOptionBool(true));
+    config.set_key_value("dithering_local_z_infill", new ConfigOptionBool(true));
+    config.set_key_value("filament_colour", new ConfigOptionStrings(colours));
+    config.set_key_value("mixed_filament_definitions", new ConfigOptionString(row + ",rp1"));
+    return config;
+}
 } // namespace
 
 TEST_CASE("Native gradient recipes roundtrip curves and part domains", "[gradient][native]")
@@ -102,7 +115,7 @@ TEST_CASE("Inactive part gradients do not require planner settings or duplicate 
     REQUIRE(manager.mixed_filaments().size() == 1);
 }
 
-TEST_CASE("Native part gradients reject parameter modifiers explicitly", "[gradient][native]")
+TEST_CASE("Native part gradients retain parameter modifier settings", "[gradient][native]")
 {
     NoAutoRecipes no_auto;
     Model         model;
@@ -111,13 +124,69 @@ TEST_CASE("Native part gradients reject parameter modifiers explicitly", "[gradi
     object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
     auto* modifier = object->add_volume(TriangleMesh(make_cube(10., 10., 10.)));
     modifier->set_type(ModelVolumeType::PARAMETER_MODIFIER);
+    modifier->config.set_key_value("sparse_infill_density", new ConfigOptionPercent(73.));
     DynamicPrintConfig config;
     config.set_key_value("dithering_local_z_whole_objects", new ConfigOptionBool(true));
     config.set_key_value("dithering_local_z_infill", new ConfigOptionBool(true));
     config.set_key_value("filament_colour", new ConfigOptionStrings(colours));
     config.set_key_value("mixed_filament_definitions", new ConfigOptionString(row + ",rp1"));
-    REQUIRE_THROWS_WITH(prepare_native_gradient_parts(model, config),
-                        "Native per-part gradients with parameter modifiers are not yet supported");
+    REQUIRE_NOTHROW(prepare_native_gradient_parts(model, config));
+    PrintRegionConfig defaults;
+    const auto        part     = region_config_from_model_volume(defaults, nullptr, *object->volumes.front(), 6);
+    const auto        modified = region_config_from_model_volume(part, nullptr, *modifier, 6);
+    REQUIRE(modified.wall_filament.value == 6);
+    REQUIRE_THAT(modified.sparse_infill_density.value, WithinAbs(73., 1e-12));
+}
+
+TEST_CASE("Native part gradients retain height range overrides", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(5));
+    auto* part  = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    auto& range = object->layer_config_ranges[{5., 10.}];
+    range.set_key_value("wall_filament", new ConfigOptionInt(3));
+    DynamicPrintConfig config;
+    config.set_key_value("dithering_local_z_whole_objects", new ConfigOptionBool(true));
+    config.set_key_value("dithering_local_z_infill", new ConfigOptionBool(true));
+    config.set_key_value("filament_colour", new ConfigOptionStrings(colours));
+    config.set_key_value("mixed_filament_definitions", new ConfigOptionString(row + ",rp1"));
+    REQUIRE_NOTHROW(prepare_native_gradient_parts(model, config));
+    PrintRegionConfig defaults;
+    const auto        modified = region_config_from_model_volume(defaults, &range.get(), *part, 6);
+    REQUIRE(modified.wall_filament.value == 3);
+    REQUIRE(modified.sparse_infill_filament.value == 6);
+}
+
+TEST_CASE("Native part gradients retain material override precedence on a print copy", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         source;
+    auto*         material = source.add_material("gradient");
+    material->config.set_key_value("extruder", new ConfigOptionInt(5));
+    material->config.set_key_value("wall_filament", new ConfigOptionInt(0));
+    material->config.set_key_value("wall_loops", new ConfigOptionInt(4));
+    auto* object = source.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(1));
+    auto* part = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    part->config.set_key_value("wall_filament", new ConfigOptionInt(3));
+    part->set_material_id("gradient");
+    Model compiled;
+    compiled.assign_copy(source);
+    DynamicPrintConfig config;
+    config.set_key_value("dithering_local_z_whole_objects", new ConfigOptionBool(true));
+    config.set_key_value("dithering_local_z_infill", new ConfigOptionBool(true));
+    config.set_key_value("filament_colour", new ConfigOptionStrings(colours));
+    config.set_key_value("mixed_filament_definitions", new ConfigOptionString(row + ",rp1"));
+    REQUIRE_NOTHROW(prepare_native_gradient_parts(compiled, config));
+    PrintRegionConfig defaults;
+    const auto        effective = region_config_from_model_volume(defaults, nullptr, *compiled.objects.front()->volumes.front(), 6);
+    REQUIRE(effective.wall_filament.value == 6);
+    REQUIRE(effective.wall_loops.value == 4);
+    REQUIRE(part->material_id() == "gradient");
+    REQUIRE(part->config.opt_int("wall_filament") == 3);
+    REQUIRE(material->config.opt_int("extruder") == 5);
 }
 
 TEST_CASE("Native part gradients enforce the existing virtual filament limit", "[gradient][native]")
@@ -158,4 +227,155 @@ TEST_CASE("Native part domains include feature-specific recipe assignments", "[g
         REQUIRE(part->config.opt_int("sparse_infill_filament") == 1);
         REQUIRE(part->config.opt_int("solid_infill_filament") == 1);
     }
+}
+
+TEST_CASE("A shared modifier introduces independent gradients on physical parts", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(3));
+    object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    object->add_volume(TriangleMesh(make_cube(20., 20., 10.)));
+    auto* modifier = object->add_volume(TriangleMesh(make_cube(30., 30., 30.)));
+    modifier->set_type(ModelVolumeType::PARAMETER_MODIFIER);
+    modifier->config.set_key_value("extruder", new ConfigOptionInt(5));
+    auto* nested = object->add_volume(TriangleMesh(make_cube(10., 10., 10.)));
+    nested->set_type(ModelVolumeType::PARAMETER_MODIFIER);
+    nested->config.set_key_value("wall_filament", new ConfigOptionInt(5));
+    nested->config.set_key_value("sparse_infill_filament", new ConfigOptionInt(2));
+    auto config = part_config();
+    REQUIRE(prepare_native_gradient_parts(model, config));
+    PrintRegionConfig defaults;
+    for (size_t i = 0; i < 2; ++i) {
+        const auto* part = object->volumes[i];
+        REQUIRE(part->native_gradient_filaments.at(5) == int(6 + i));
+        const auto base = region_config_from_model_volume(defaults, nullptr, *part, 7);
+        REQUIRE(base.wall_filament.value == 3);
+        const auto modified = region_config_from_model_volume(base, nullptr, *modifier, 7, part);
+        REQUIRE(modified.wall_filament.value == int(6 + i));
+        const auto overlap = region_config_from_model_volume(modified, nullptr, *nested, 7, part);
+        REQUIRE(overlap.wall_filament.value == int(6 + i));
+        REQUIRE(overlap.sparse_infill_filament.value == 2);
+    }
+    REQUIRE(modifier->config.opt_int("extruder") == 5);
+    Model copied;
+    copied.assign_copy(model);
+    REQUIRE(copied.objects.front()->volumes.front()->native_gradient_filaments == object->volumes.front()->native_gradient_filaments);
+}
+
+TEST_CASE("Height ranges can introduce a part gradient absent from its base settings", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(3));
+    auto* part  = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    auto& range = object->layer_config_ranges[{5., 10.}];
+    range.set_key_value("extruder", new ConfigOptionInt(5));
+    auto config = part_config();
+    REQUIRE(prepare_native_gradient_parts(model, config));
+    PrintRegionConfig defaults;
+    REQUIRE(region_config_from_model_volume(defaults, nullptr, *part, 6).wall_filament.value == 3);
+    REQUIRE(region_config_from_model_volume(defaults, &range.get(), *part, 6).wall_filament.value == 6);
+}
+
+TEST_CASE("Invalid source filament references cannot bind newly allocated gradient aliases", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(5));
+    auto* part     = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    auto* modifier = object->add_volume(TriangleMesh(make_cube(10., 10., 10.)));
+    modifier->set_type(ModelVolumeType::PARAMETER_MODIFIER);
+    modifier->config.set_key_value("extruder", new ConfigOptionInt(6));
+    auto config = part_config();
+    REQUIRE(prepare_native_gradient_parts(model, config));
+    PrintRegionConfig defaults;
+    const auto        base = region_config_from_model_volume(defaults, nullptr, *part, 6);
+    REQUIRE(base.wall_filament.value == 6);
+    REQUIRE(region_config_from_model_volume(base, nullptr, *modifier, 6, part).wall_filament.value == 1);
+}
+
+TEST_CASE("Cached modifier regions preserve their originating part across Print apply", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(5));
+    object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    auto* second = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    second->translate(Vec3d(30., 0., 0.));
+    auto* modifier = object->add_volume(TriangleMesh(make_cube(60., 30., 10.)));
+    modifier->set_type(ModelVolumeType::PARAMETER_MODIFIER);
+    modifier->config.set_key_value("wall_filament", new ConfigOptionInt(5));
+    modifier->config.set_key_value("sparse_infill_density", new ConfigOptionPercent(73.));
+    object->add_instance();
+    auto config = DynamicPrintConfig::full_print_config();
+    config.set_num_extruders(4);
+    config.set_num_filaments(4);
+    config.option<ConfigOptionFloats>("filament_diameter")->values = {1.75, 1.75, 1.75, 1.75};
+    config.apply(part_config());
+    Print print;
+    print.set_status_silent();
+    const auto assignments = [&]() {
+        std::set<std::pair<int, int>> result;
+        for (const auto& region : print.objects().front()->shared_regions()->layer_ranges.front().volume_regions)
+            if (region.model_volume->is_modifier())
+                result.emplace(region.region->config().wall_filament.value, region.region->config().sparse_infill_filament.value);
+        return result;
+    };
+    print.apply(model, config);
+    REQUIRE(print.objects().size() == 1);
+    const std::set<std::pair<int, int>> before{{6, 6}, {7, 7}};
+    REQUIRE(assignments() == before);
+    modifier->config.set_key_value("wall_filament", new ConfigOptionInt(3));
+    print.apply(model, config);
+    REQUIRE(print.objects().size() == 1);
+    const std::set<std::pair<int, int>> after{{3, 6}, {3, 7}};
+    REQUIRE(assignments() == after);
+    REQUIRE(object->volumes.front()->native_gradient_filaments.empty());
+}
+
+TEST_CASE("Material overrides slice an actual multipart 3MF through the native API", "[gradient][native]")
+{
+    NoAutoRecipes             no_auto;
+    auto                      config = DynamicPrintConfig::full_print_config();
+    ConfigSubstitutionContext substitutions{ForwardCompatibilitySubstitutionRule::Enable};
+    Model                     model;
+    PlateDataPtrs             plates;
+    std::vector<Preset*>      presets;
+    bool                      is_bbl = false;
+    Semver                    version;
+    const std::string         path = std::string(TEST_DATA_DIR) + "/native_gradients/parts.3mf";
+    const bool loaded = load_bbs_3mf(path.c_str(), &config, &substitutions, &model, &plates, &presets, &is_bbl, &version, nullptr,
+                                     LoadStrategy::LoadModel | LoadStrategy::LoadConfig | LoadStrategy::AddDefaultInstances);
+    release_PlateData_list(plates);
+    for (Preset* preset : presets)
+        delete preset;
+    REQUIRE(loaded);
+    REQUIRE(model.objects.size() == 1);
+    REQUIRE(model.objects.front()->volumes.size() == 3);
+    auto*      part     = model.objects.front()->volumes.front();
+    const auto vertices = part->mesh().its.vertices;
+    auto*      material = model.add_material("gradient-material");
+    material->config.set_key_value("extruder", new ConfigOptionInt(5));
+    material->config.set_key_value("wall_loops", new ConfigOptionInt(4));
+    part->set_material_id("gradient-material");
+    part->config.set_key_value("wall_filament", new ConfigOptionInt(3));
+    Print print;
+    print.set_status_silent();
+    print.apply(model, config);
+    REQUIRE(print.objects().size() == 1);
+    const auto*       printed = print.objects().front()->model_object()->volumes.front();
+    const auto        alias   = printed->native_gradient_filaments.at(5);
+    PrintRegionConfig defaults;
+    const auto        region = region_config_from_model_volume(defaults, nullptr, *printed, 8);
+    REQUIRE(region.wall_filament.value == alias);
+    REQUIRE(region.wall_loops.value == 4);
+    REQUIRE_NOTHROW(print.get_object(size_t{0})->slice());
+    REQUIRE(print.objects().front()->layer_count() > 0);
+    REQUIRE(part->mesh().its.vertices == vertices);
+    REQUIRE(part->material_id() == "gradient-material");
 }
