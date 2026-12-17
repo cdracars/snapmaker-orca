@@ -3,12 +3,18 @@
 This experimental fork adds nonlinear Hermite curves and independent part
 domains to Snapmaker's Local-Z planner. It does not approximate curves with
 color bands or split the project's meshes. It is not an official Snapmaker
-release. The fork uses a separate application settings key.
+release. The fork uses a separate application settings key. CMake generates
+`NativeBuildIdentity.hpp` from `version.inc` for both the CLI and GUI. The
+acceptance checks inspect the generated G-code version and hash both the
+executable and engine DLL; package metadata alone does not qualify a build.
 
 The product version is `2.5.0-native-gradients.1`. Native projects retain the
 `Snapmaker_Orca` Application prefix with that version. Stock Snapmaker 2.4.2's
 CLI rejects the newer minor version, so it cannot silently slice a nonlinear
 project as a linear gradient. Do not remove the version label to force import.
+The fork skips official binary update checks because official binaries cannot
+execute these fields. Help's update action points to this fork's source and build
+instructions. Profile synchronization remains on its existing path.
 
 ## Representation and execution
 
@@ -46,6 +52,13 @@ The mix dialog offers linear and smooth curves, retains imported custom curves,
 and exposes per-part restart. Its preview samples the selected curve. Custom
 anchor editing remains available in the originating project editor.
 
+![Imported custom curve with per-part restart enabled](images/native-gradient-controls.jpg)
+
+The native dialog was checked with an imported custom-curve project. Applying
+per-part restart and reopening the editor retained the curve and checkbox.
+The Windows Save As automation timed out, so this GUI check does not establish
+saved-file persistence. Serialization has separate automated coverage.
+
 ## Build and checks
 
 Use the normal Windows build prerequisites, including native Perl and CMake
@@ -82,5 +95,16 @@ assertion-free sections under `--warn NoAssertions`. The seventh is the unchange
 hidden `config_extruder cascade` test labelled `CURRENT BUG`, selected by the
 explicit tag filter. This is not a clean full-suite result.
 
-Full application and actual-file acceptance are still in progress. No physical
-print or optical color claim follows from these checks.
+The full Windows GUI and CLI build completed. All 18 prepared projects produced
+G-code in the native fork. Independent toolpath checks cover nonlinear behavior,
+independent domains on three unequal-height parts, wall-only assignments, reversed
+ingredients, inactive controls and a painted parrot. Both legacy linear controls
+had equal measured physical shares in stock 2.4.2 and the fork. A curve outside
+the configured sublayer bounds was rejected without G-code.
+
+Six return conversions sliced in Bambu Studio 2.9.1.70 and OrcaSlicer 2.5.3.
+These use a pinned Bambu destination-profile base and do not establish a production
+Orca profile adapter. Sixteen independent forward and return archive comparisons
+passed. See YAB's [acceptance record](https://github.com/cdracars/yab3u1/blob/feat/snapmaker-native-gradients/docs/snapmaker-native-gradients.md)
+for commands and scope. No physical print or optical color claim follows from
+these checks.

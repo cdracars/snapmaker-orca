@@ -5147,6 +5147,18 @@ void GUI_App::defer_check_new_version_sf(bool show_tips, bool by_user)
 
 void GUI_App::request_version_from_config(bool show_tips, bool by_user)
 {
+    // Official binaries do not understand this fork's native gradient fields.
+    if (std::string(SLIC3R_APP_KEY) == "Snapmaker_Orca_NativeGradients") {
+        if (by_user) {
+            MessageDialog(mainframe,
+                          _L("This experimental Native Gradients build uses manual updates. Get source and build instructions from "
+                             "https://github.com/cdracars/snapmaker-orca/tree/feat/native-gradient-curves-and-parts"),
+                          _L("Native Gradients updates"), wxOK)
+                .ShowModal();
+        }
+        return;
+    }
+
     std::string url = app_config->get_config_api_url();
 
     json req;
