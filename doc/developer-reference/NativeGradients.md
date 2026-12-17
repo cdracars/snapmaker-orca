@@ -62,13 +62,29 @@ truncating its full part domain. Shared modifiers get a separate alias for each
 part they overlap. Material region settings are folded into the print copy with
 native precedence; editable material assignments remain unchanged.
 
-The material integration test imports an actual three-part 3MF and supplies a
-`ModelMaterial` override through the native API. The 3MF importer does not
-populate `ModelMaterial.config`, so this does not establish material-override
-serialization. Actual parameter-modifier and height-range cases are serialized
-3MF projects. Their [YAB acceptance guide](https://github.com/cdracars/yab3u1/blob/feat/snapmaker-native-gradients/docs/snapmaker-gradient-modifiers.md)
-records independent toolpath checks and the before/after controls.
-The internal filament count cannot exceed the existing engine limit.
+Native 3MF now persists shared material records and volume bindings. The
+versioned `<materials version="1">` table in `Metadata/model_settings.config`
+contains `<material id="...">` records with `metadata` entries typed as
+`attribute` or `config`. Parts reference them with `material_id`. Configuration
+uses native option serialization; attributes retain escaped text and whitespace.
+Unused records survive. Existing destination IDs are preserved and imported
+bindings use suffixed IDs. Invalid tables, unknown options, invalid values and
+undefined references fail explicitly, including when the caller enables general
+forward-compatibility substitutions.
+
+The material integration tests load the actual three-part fixture, save and
+reload twice, and slice the restored model. Set `SNAPMAKER_MATERIAL_TEST_OUTPUT`
+to a fresh directory to retain both saved files. Reader fixtures exercise
+malformed records and occupied IDs. Actual parameter modifiers, height ranges
+and serialized material projects have independent toolpath checks in the
+[YAB material acceptance guide](https://github.com/cdracars/yab3u1/blob/feat/snapmaker-native-gradients/docs/snapmaker-material-overrides.md).
+YAB preserves the table only for explicit native-fork output. Other targets
+refuse it. The internal filament count retains the existing engine limit.
+
+The native exporter integration uses the fixture's serializable project-setting
+subset and full defaults for slicing. CLI `--export-3mf` still crashes on an
+unchanged project in both the previous and current builds. Native save/reload
+coverage does not qualify that CLI path or GUI Save As.
 
 The mix dialog offers linear and smooth curves, retains imported custom curves,
 and exposes per-part restart. Its preview samples the selected curve. Custom

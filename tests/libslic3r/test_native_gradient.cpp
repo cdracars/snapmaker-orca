@@ -7,6 +7,9 @@
 #include "libslic3r/Print.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/PresetBundle.hpp"
+#include <boost/filesystem.hpp>
+#include <cstdlib>
+#include "libslic3r/Utils.hpp"
 
 using namespace Slic3r;
 using Catch::Matchers::WithinAbs;
@@ -472,4 +475,146 @@ TEST_CASE("Compiling painted part gradients repeatedly preserves cached print st
     REQUIRE(part->mmu_segmentation_facets.set(selector));
     REQUIRE(print.apply(model, config) != Print::APPLY_STATUS_UNCHANGED);
     REQUIRE(print.get_object(size_t{0})->model_object()->volumes.front()->native_gradient_filaments.empty());
+}
+
+TEST_CASE("Shared material overrides survive native 3MF save reload and slicing", "[gradient][native][MaterialSerialization]")
+{
+    NoAutoRecipes no_auto;
+    struct Temporary3mf
+    {
+        const std::string             previous_temporary_dir = Slic3r::temporary_dir();
+        const boost::filesystem::path directory              = boost::filesystem::temp_directory_path() /
+                                                  boost::filesystem::unique_path("native-material-%%%%-%%%%-%%%%");
+        const boost::filesystem::path file = directory / "saved.3mf";
+        Temporary3mf()
+        {
+            boost::filesystem::create_directory(directory);
+            Slic3r::set_temporary_dir(directory.string());
+        }
+        ~Temporary3mf()
+        {
+            Slic3r::set_temporary_dir(previous_temporary_dir);
+            boost::system::error_code error;
+            boost::filesystem::remove_all(directory, error);
+        }
+    } temporary;
+    auto       config = DynamicPrintConfig::full_print_config();
+    const auto load   = [&](const std::string& path, Model& model) {
+        ConfigSubstitutionContext substitutions{ForwardCompatibilitySubstitutionRule::Enable};
+        PlateDataPtrs             plates;
+        std::vector<Preset*>      presets;
+        bool                      is_bbl = false;
+        Semver                    version;
+        const bool loaded = load_bbs_3mf(path.c_str(), &config, &substitutions, &model, &plates, &presets, &is_bbl, &version, nullptr,
+                                           LoadStrategy::LoadModel | LoadStrategy::LoadConfig | LoadStrategy::AddDefaultInstances);
+        release_PlateData_list(plates);
+        for (Preset* preset : presets)
+            delete preset;
+        return loaded;
+    };
+    Model model;
+    REQUIRE(load(std::string(TEST_DATA_DIR) + "/native_gradients/parts.3mf", model));
+    config.set_num_extruders(4);
+    config.set_num_filaments(4);
+    const std::string shared_id     = "shared & \"gradient\"";
+    auto*             shared        = model.add_material(shared_id);
+    shared->attributes["name"]      = "Cyan <mix> & literal &amp;";
+    shared->attributes["multiline"] = "first\nsecond\tthird\rfourth";
+    shared->config.set_key_value("extruder", new ConfigOptionInt(5));
+    shared->config.set_key_value("wall_filament", new ConfigOptionInt(0));
+    shared->config.set_key_value("wall_loops", new ConfigOptionInt(4));
+    shared->config.set_key_value("sparse_infill_density", new ConfigOptionPercent(80.));
+    shared->config.set_key_value("fuzzy_skin", new ConfigOptionEnum<FuzzySkinType>(FuzzySkinType::External));
+    auto* unused               = model.add_material("unused");
+    unused->attributes["note"] = "unassigned material";
+    auto* object               = model.objects.front();
+    object->volumes[0]->set_material_id(shared_id);
+    object->volumes[1]->set_material_id(shared_id);
+    object->volumes[0]->config.set_key_value("wall_filament", new ConfigOptionInt(3));
+    const auto        expected_config     = shared->config.get();
+    const auto        expected_attributes = shared->attributes;
+    const std::string path                = temporary.file.string();
+    const char*       artifacts           = std::getenv("SNAPMAKER_MATERIAL_TEST_OUTPUT");
+    if (artifacts != nullptr) {
+        REQUIRE_FALSE(boost::filesystem::exists(artifacts));
+        REQUIRE(boost::filesystem::create_directories(artifacts));
+    }
+    for (int round = 0; round < 2; ++round) {
+        {
+            INFO("save/reload round " << round);
+            DynamicPrintConfig saved_config;
+            for (const char* key :
+                 {"filament_colour", "filament_type", "filament_diameter", "mixed_filament_definitions", "dithering_local_z_mode",
+                  "dithering_local_z_whole_objects", "dithering_local_z_infill", "mixed_filament_height_lower_bound",
+                  "mixed_filament_height_upper_bound", "layer_height", "initial_layer_print_height"})
+                saved_config.set_key_value(key, config.option(key)->clone());
+            StoreParams params;
+            params.path     = path.c_str();
+            params.model    = &model;
+            params.config   = &saved_config;
+            params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SkipStatic | SaveStrategy::SkipAuxiliary;
+            REQUIRE(store_bbs_3mf(params));
+            if (artifacts != nullptr)
+                boost::filesystem::copy_file(temporary.file,
+                                             boost::filesystem::path(artifacts) / ("round-" + std::to_string(round + 1) + ".3mf"));
+            Model restored;
+            REQUIRE(load(path, restored));
+            REQUIRE(restored.materials.size() == 2);
+            REQUIRE(restored.materials.count(shared_id) == 1);
+            REQUIRE(restored.materials.at(shared_id)->attributes == expected_attributes);
+            REQUIRE(restored.materials.at(shared_id)->config.get() == expected_config);
+            REQUIRE(restored.materials.at("unused")->attributes.at("note") == "unassigned material");
+            REQUIRE(restored.objects.size() == 1);
+            REQUIRE(restored.objects.front()->volumes.size() == 3);
+            REQUIRE(restored.objects.front()->volumes[0]->material_id() == shared_id);
+            REQUIRE(restored.objects.front()->volumes[1]->material_id() == shared_id);
+            REQUIRE(restored.objects.front()->volumes[2]->material_id().empty());
+            REQUIRE(restored.objects.front()->volumes[0]->config.opt_int("wall_filament") == 3);
+            Print print;
+            print.set_status_silent();
+            print.apply(restored, config);
+            const auto*       compiled = print.get_object(size_t{0})->model_object()->volumes.front();
+            PrintRegionConfig defaults;
+            const auto        effective = region_config_from_model_volume(defaults, nullptr, *compiled, 8);
+            REQUIRE(effective.wall_filament.value == compiled->native_gradient_filaments.at(5));
+            REQUIRE(effective.wall_loops.value == 4);
+            REQUIRE_THAT(effective.sparse_infill_density.value, WithinAbs(80., 1e-12));
+            REQUIRE_NOTHROW(print.get_object(size_t{0})->slice());
+            REQUIRE(restored.objects.front()->volumes[0]->material_id() == shared_id);
+            model.assign_copy(restored);
+        }
+    }
+}
+
+TEST_CASE("Native material reader rejects invalid records and preserves occupied identities", "[gradient][native][MaterialSerialization]")
+{
+    for (const std::string name :
+         {"valid", "undefined", "version", "duplicate", "unknown-option", "invalid-value", "invalid-enum", "duplicate-key"}) {
+        INFO("material fixture " << name);
+        Model model;
+        auto* existing               = model.add_material("shared");
+        existing->attributes["name"] = "Existing";
+        existing->config.set_key_value("extruder", new ConfigOptionInt(3));
+        auto                      config = DynamicPrintConfig::full_print_config();
+        ConfigSubstitutionContext substitutions{ForwardCompatibilitySubstitutionRule::Enable};
+        PlateDataPtrs             plates;
+        std::vector<Preset*>      presets;
+        bool                      is_bbl = false;
+        Semver                    version;
+        const auto                path = std::string(TEST_DATA_DIR) + "/native_gradients/materials/" + name + ".3mf";
+        const bool loaded = load_bbs_3mf(path.c_str(), &config, &substitutions, &model, &plates, &presets, &is_bbl, &version, nullptr,
+                                         LoadStrategy::LoadModel | LoadStrategy::LoadConfig | LoadStrategy::AddDefaultInstances);
+        release_PlateData_list(plates);
+        for (auto* preset : presets)
+            delete preset;
+        REQUIRE(loaded == (name == "valid"));
+        REQUIRE(model.materials.at("shared")->attributes.at("name") == "Existing");
+        REQUIRE(model.materials.at("shared")->config.opt_int("extruder") == 3);
+        if (loaded) {
+            REQUIRE(model.materials.size() == 3);
+            REQUIRE(model.materials.at("shared_import_1")->config.opt_int("extruder") == 5);
+            for (const auto* volume : model.objects.front()->volumes)
+                REQUIRE(volume->material_id() == "shared_import_1");
+        }
+    }
 }

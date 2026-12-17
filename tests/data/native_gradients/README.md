@@ -11,7 +11,8 @@ This copy narrows project settings to the fields needed by the native tests.
 Every other archive member matches that source case. It is a test input, not a
 printer-ready profile.
 
-The material integration test loads this actual 3MF, then assigns a
-`ModelMaterial` override through the native API. The current 3MF importer does
-not populate `ModelMaterial.config`; this test does not claim material-override
-serialization in that format.
+The material integration tests load this actual 3MF, assign shared native
+materials and save/reload twice before slicing. Shared identities, unused
+records, typed settings, escaped attributes and local overrides survive.
+`materials/prepare.py` creates reader fixtures for malformed records and
+occupied material IDs. See the developer reference for the versioned table.
