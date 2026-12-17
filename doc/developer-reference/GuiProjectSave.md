@@ -57,6 +57,8 @@ One test process stalled after its first save in the AMD OpenGL driver's
 `SwapBuffers` path. Its saved archive passed checks and reopened in a fresh
 process. The subsequent matrix completed in that process without another stall.
 This change does not claim to fix the graphics-driver stall.
+The [AMD follow-up](AmdOpenGLStall.md) records the unchanged-driver reproduction
+attempt and calibrated response probe. The stall remains unresolved.
 
 These results cover Windows native-fork persistence. Other operating systems,
 physical prints and optical color remain unverified. The parrot retains its
