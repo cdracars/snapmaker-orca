@@ -40,6 +40,20 @@ void flatten_material_overrides(ModelVolume& volume)
     volume.set_material_id({});
 }
 
+void remap_part_paint(ModelVolume& volume, size_t source_filaments, size_t total_filaments, const std::map<int, int>& aliases)
+{
+    if (volume.mmu_segmentation_facets.empty())
+        return;
+    EnforcerBlockerStateMap state_map;
+    for (size_t i = 0; i < state_map.size(); ++i)
+        state_map[i] = i <= source_filaments ? EnforcerBlockerType(i) : EnforcerBlockerType::NONE;
+    for (const auto& alias : aliases)
+        state_map[size_t(alias.first)] = EnforcerBlockerType(alias.second);
+    // Preserve split leaves and implicit NONE roots. Invalid original paint
+    // must never acquire an alias allocated for a different printable part.
+    volume.remap_extruder_ids(total_filaments, state_map);
+}
+
 bool overlaps(const BoundingBoxf3& a, const BoundingBoxf3& b)
 {
     return (a.max.array() >= b.min.array()).all() && (b.max.array() >= a.min.array()).all();
@@ -101,9 +115,7 @@ bool prepare_native_gradient_parts(Model& model, DynamicPrintConfig& config)
             for (const auto& range : object->layer_config_ranges)
                 contexts.emplace_back(region_config_from_model_volume(default_region, &range.second.get(), *volume, original_filaments));
             std::map<int, size_t> source_rows;
-            bool                  fuzzy   = false;
             const auto            collect = [&](const PrintRegionConfig& region) {
-                fuzzy |= region.fuzzy_skin.value != FuzzySkinType::None;
                 for (const int filament :
                      {region.wall_filament.value, region.sparse_infill_filament.value, region.solid_infill_filament.value}) {
                     const int index = manager.mixed_index_from_filament_id(filament, colours->values.size());
@@ -119,12 +131,19 @@ bool prepare_native_gradient_parts(Model& model, DynamicPrintConfig& config)
                     if (modifier->is_modifier() && overlaps(bounds, modifier->mesh().transformed_bounding_box(modifier->get_matrix())))
                         collect(region_config_from_model_volume(context, nullptr, *modifier, original_filaments));
             }
-            if (source_rows.empty())
+            const auto& paint_states = volume->mmu_segmentation_facets.get_data().used_states;
+            for (size_t filament = 1; filament <= original_filaments && filament < paint_states.size(); ++filament)
+                if (paint_states[filament]) {
+                    const int index = manager.mixed_index_from_filament_id(int(filament), colours->values.size());
+                    if (index >= 0 && size_t(index) < original_rows && rows[index].enabled && !rows[index].deleted &&
+                        rows[index].gradient_enabled && rows[index].gradient_per_part)
+                        source_rows.emplace(int(filament), size_t(index));
+                }
+            if (source_rows.empty()) {
+                if (active_parts)
+                    remap_part_paint(*volume, original_filaments, manager.total_filaments(colours->values.size()), {});
                 continue;
-            // Match native Orca's object-domain fallback for painted and fuzzy
-            // volumes. Paint keeps its original virtual recipe identity.
-            if (!volume->mmu_segmentation_facets.empty() || fuzzy)
-                continue;
+            }
             std::map<int, int> remap;
             for (const auto& source : source_rows) {
                 if (manager.total_filaments(colours->values.size()) >= MAXIMUM_FILAMENT_NUMBER)
@@ -149,6 +168,7 @@ bool prepare_native_gradient_parts(Model& model, DynamicPrintConfig& config)
                 // must not overwrite an unrelated physical-feature override.
                 volume->config.set_key_value(feature, new ConfigOptionInt(mapped == remap.end() ? source : mapped->second));
             }
+            remap_part_paint(*volume, original_filaments, manager.total_filaments(colours->values.size()), remap);
             volume->native_gradient_filaments = std::move(remap);
         }
     }

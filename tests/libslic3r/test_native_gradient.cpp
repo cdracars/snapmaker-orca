@@ -81,7 +81,7 @@ TEST_CASE("Native part domains compile on a model copy without moving geometry",
         REQUIRE_FALSE(recipe.gradient_per_part);
 }
 
-TEST_CASE("Fuzzy volumes retain the object domain", "[gradient][native]")
+TEST_CASE("Fuzzy volumes retain their settings with independent part domains", "[gradient][native]")
 {
     NoAutoRecipes no_auto;
     Model         model;
@@ -95,7 +95,8 @@ TEST_CASE("Fuzzy volumes retain the object domain", "[gradient][native]")
     config.set_key_value("filament_colour", new ConfigOptionStrings(colours));
     config.set_key_value("mixed_filament_definitions", new ConfigOptionString(row + ",rp1"));
     REQUIRE(prepare_native_gradient_parts(model, config));
-    REQUIRE(volume->extruder_id() == 5);
+    REQUIRE(volume->extruder_id() == 6);
+    REQUIRE(volume->config.get().option<ConfigOptionEnum<FuzzySkinType>>("fuzzy_skin")->value == FuzzySkinType::External);
 }
 
 TEST_CASE("Inactive part gradients do not require planner settings or duplicate parts", "[gradient][native]")
@@ -378,4 +379,97 @@ TEST_CASE("Material overrides slice an actual multipart 3MF through the native A
     REQUIRE(print.objects().front()->layer_count() > 0);
     REQUIRE(part->mesh().its.vertices == vertices);
     REQUIRE(part->material_id() == "gradient-material");
+}
+
+TEST_CASE("Paint-only gradients compile per part while physical and implicit facets survive", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         source;
+    auto*         object = source.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(3));
+    for (int i = 0; i < 2; ++i) {
+        auto*            part = object->add_volume(TriangleMesh(make_cube(20., 20., 10. + 10. * i)));
+        TriangleSelector selector(part->mesh());
+        selector.set_facet(0, EnforcerBlockerType(5));
+        selector.set_facet(1, EnforcerBlockerType(2));
+        REQUIRE(part->mmu_segmentation_facets.set(selector));
+        // One-edge split with physical 3 and virtual 5 children.
+        part->mmu_segmentation_facets.set_triangle_from_string(2, "2C0C1");
+        TriangleSelector fuzzy(part->mesh());
+        fuzzy.set_facet(2, EnforcerBlockerType::FUZZY_SKIN);
+        REQUIRE(part->fuzzy_skin_facets.set(fuzzy));
+    }
+    Model compiled;
+    compiled.assign_copy(source);
+    auto config = part_config();
+    REQUIRE(prepare_native_gradient_parts(compiled, config));
+    for (size_t i = 0; i < 2; ++i) {
+        const auto* part = compiled.objects.front()->volumes[i];
+        REQUIRE(part->native_gradient_filaments.at(5) == int(6 + i));
+        REQUIRE(part->extruder_id() == 3);
+        REQUIRE(part->mmu_segmentation_facets.has_facets(*part, EnforcerBlockerType(6 + i)));
+        REQUIRE(part->mmu_segmentation_facets.has_facets(*part, EnforcerBlockerType(2)));
+        REQUIRE(part->mmu_segmentation_facets.has_facets_including_implicit_none(*part));
+        REQUIRE_FALSE(part->mmu_segmentation_facets.has_facets(*part, EnforcerBlockerType(5)));
+        const auto original_paint =
+            source.objects.front()->volumes[i]->mmu_segmentation_facets.get_facets_strict(*source.objects.front()->volumes[i],
+                                                                                          EnforcerBlockerType(5));
+        const auto compiled_paint = part->mmu_segmentation_facets.get_facets_strict(*part, EnforcerBlockerType(6 + i));
+        REQUIRE(compiled_paint.vertices == original_paint.vertices);
+        REQUIRE(compiled_paint.indices == original_paint.indices);
+        REQUIRE(part->fuzzy_skin_facets.equals(source.objects.front()->volumes[i]->fuzzy_skin_facets));
+        REQUIRE(source.objects.front()->volumes[i]->mmu_segmentation_facets.has_facets(*source.objects.front()->volumes[i],
+                                                                                       EnforcerBlockerType(5)));
+    }
+}
+
+TEST_CASE("Invalid paint references cannot acquire another part's internal gradient alias", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(5));
+    auto* part  = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    auto* other = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    other->config.set_key_value("extruder", new ConfigOptionInt(3));
+    TriangleSelector selector(other->mesh());
+    selector.set_facet(0, EnforcerBlockerType(6));
+    REQUIRE(other->mmu_segmentation_facets.set(selector));
+    auto config = part_config();
+    REQUIRE(prepare_native_gradient_parts(model, config));
+    REQUIRE(part->native_gradient_filaments.at(5) == 6);
+    REQUIRE(other->mmu_segmentation_facets.empty());
+    REQUIRE(other->native_gradient_filaments.empty());
+}
+
+TEST_CASE("Compiling painted part gradients repeatedly preserves cached print state", "[gradient][native]")
+{
+    NoAutoRecipes no_auto;
+    Model         model;
+    auto*         object = model.add_object();
+    object->config.set_key_value("extruder", new ConfigOptionInt(3));
+    auto* part = object->add_volume(TriangleMesh(make_cube(20., 20., 20.)));
+    object->add_instance();
+    TriangleSelector selector(part->mesh());
+    selector.set_facet(0, EnforcerBlockerType(5));
+    REQUIRE(part->mmu_segmentation_facets.set(selector));
+    auto config = DynamicPrintConfig::full_print_config();
+    config.set_num_extruders(4);
+    config.set_num_filaments(4);
+    config.apply(part_config());
+    Print print;
+    print.set_status_silent();
+    print.apply(model, config);
+    REQUIRE(print.get_object(size_t{0})->model_object()->volumes.front()->native_gradient_filaments.at(5) == 6);
+    REQUIRE(print.apply(model, config) == Print::APPLY_STATUS_UNCHANGED);
+    selector.set_facet(1, EnforcerBlockerType(5));
+    REQUIRE(part->mmu_segmentation_facets.set(selector));
+    REQUIRE(print.apply(model, config) != Print::APPLY_STATUS_UNCHANGED);
+    REQUIRE(print.get_object(size_t{0})->model_object()->volumes.front()->native_gradient_filaments.at(5) == 6);
+    REQUIRE(print.apply(model, config) == Print::APPLY_STATUS_UNCHANGED);
+    selector.set_facet(0, EnforcerBlockerType(2));
+    selector.set_facet(1, EnforcerBlockerType(2));
+    REQUIRE(part->mmu_segmentation_facets.set(selector));
+    REQUIRE(print.apply(model, config) != Print::APPLY_STATUS_UNCHANGED);
+    REQUIRE(print.get_object(size_t{0})->model_object()->volumes.front()->native_gradient_filaments.empty());
 }

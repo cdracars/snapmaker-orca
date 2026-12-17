@@ -739,6 +739,24 @@ static bool mm_paint_applies_to_parent_region(const PrintObjectRegions::LayerRan
     return root_model_part != nullptr && root_model_part->is_mm_painted();
 }
 
+// Paint remapping belongs to the temporary print copy. Recompiling identical
+// source paint creates a new annotation timestamp, but must not reslice a cached
+// object. Alias-map changes are checked separately below.
+static bool native_gradient_paint_unchanged(const ModelObject& before, const ModelObject& after)
+{
+    if (before.volumes.size() != after.volumes.size())
+        return false;
+    bool has_aliases = false;
+    for (size_t i = 0; i < before.volumes.size(); ++i) {
+        const auto& a = *before.volumes[i];
+        const auto& b = *after.volumes[i];
+        has_aliases |= !a.native_gradient_filaments.empty() || !b.native_gradient_filaments.empty();
+        if (!a.mmu_segmentation_facets.equals(b.mmu_segmentation_facets))
+            return false;
+    }
+    return has_aliases;
+}
+
 static const ModelVolume* native_gradient_parent_part(const PrintObjectRegions::LayerRangeRegions& range, int region_id)
 {
     while (region_id >= 0) {
@@ -1620,7 +1638,8 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
                                                     [](const ModelVolume* a, const ModelVolume* b) {
                                                         return a->native_gradient_filaments == b->native_gradient_filaments;
                                                     }) ||
-                                        model_mmu_segmentation_data_changed(model_object, model_object_new) ||
+                                        (model_mmu_segmentation_data_changed(model_object, model_object_new) &&
+                                         !native_gradient_paint_unchanged(model_object, model_object_new)) ||
                                         (model_object_new.is_mm_painted() && num_extruders_changed) ||
                                         model_fuzzy_skin_data_changed(model_object, model_object_new);
         bool supports_differ = model_volume_list_changed(model_object, model_object_new, ModelVolumeType::SUPPORT_BLOCKER) ||

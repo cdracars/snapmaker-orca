@@ -46,8 +46,16 @@ The print-only model compiler assigns distinct internal virtual recipes to
 each eligible part. It uses the slicer's effective region settings, including
 wall and infill selectors. Unrelated physical-feature assignments survive. The Local-Z planner then measures its domain separately.
 The editable model's geometry, IDs and recipe assignments are unchanged.
-Painted and fuzzy volumes retain the object-domain fallback. Parameter modifiers,
-height ranges and material overrides resolve against the originating part's
+Painted and fuzzy volumes use independent part domains too. Paint-only gradient
+references allocate aliases even when the unpainted base is physical. Only the
+print copy remaps MMU facet states, preserving split triangles, implicit defaults,
+physical paint and the separate fuzzy-facet annotation. Repeated compilation
+compares derived paint contents before invalidating cached objects; real paint
+edits and alias-map changes still invalidate them. Fuzzy settings and painted
+fuzzy regions retain those aliases through the native perimeter pipeline.
+See the [painted/fuzzy acceptance guide](https://github.com/cdracars/yab3u1/blob/feat/snapmaker-native-gradients/docs/snapmaker-painted-gradients.md).
+
+Parameter modifiers, height ranges and material overrides resolve against the originating part's
 print-only recipe aliases. Nested modifiers inherit that part context. A physical
 filament override can replace the gradient in a band without restarting or
 truncating its full part domain. Shared modifiers get a separate alias for each
@@ -94,11 +102,11 @@ ctest --test-dir build-gradient-unit -C Release --output-on-failure
 ```
 
 The standalone target passed 13,134 assertions in three cases. After adding
-modifier coverage, all 17 native cases passed 13,223 assertions. These include
+painted/fuzzy coverage, all 20 native cases passed 13,264 assertions. These include
 a material API slice using the committed three-part 3MF. Each native run used
 `--order rand --warn NoAssertions --rng-seed 0xBEEF`. The combined native,
-legacy serialization, gradient and resolution selection passed 22,174
-assertions in 53 cases after the modifier changes.
+legacy serialization, gradient and resolution selection passed 22,215
+assertions in 56 cases after the painted/fuzzy changes.
 
 Twelve actual modifier projects pass independent G-code checks for physical
 filament overrides, per-part domains, introduced gradients, nested modifiers
